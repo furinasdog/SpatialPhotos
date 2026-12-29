@@ -1,0 +1,76 @@
+7767517
+74 88
+Input l0 0 1 input
+Split l1 1 2 input t1 t2
+LayerNorm l2 1 1 t2 t3 0=768 1=1e-6
+Split l3 1 3 t3 t4 t5 t6
+MemoryData l4 0 1 t7 0=32 1=1370
+Split l5 1 2 t7 t8 t9
+MemoryData l6 0 1 t10 0=32 1=1370
+Split l7 1 2 t10 t11 t12
+InnerProduct l8 1 1 t4 t13 0=768 1=1 2=589824
+Reshape l9 1 1 t13 t14 0=64 1=12 2=1370
+Permute l10 1 1 t14 t15 0=2
+LayerNorm l11 1 1 t15 t16 0=64 1=1e-5
+RotaryEmbed l12 3 1 t16 t8 t11 t17 0=0
+InnerProduct l13 1 1 t5 t18 0=768 1=1 2=589824
+Reshape l14 1 1 t18 t19 0=64 1=12 2=1370
+Permute l15 1 1 t19 t20 0=2
+LayerNorm l16 1 1 t20 t21 0=64 1=1e-5
+RotaryEmbed l17 3 1 t21 t9 t12 t22 0=0
+InnerProduct l18 1 1 t6 t23 0=768 1=1 2=589824
+Reshape l19 1 1 t23 t24 0=64 1=12 2=1370
+Permute l20 1 1 t24 t25 0=2
+SDPA l21 3 1 t17 t22 t25 t26
+Permute l22 1 1 t26 t27 0=2
+Reshape l23 1 1 t27 t28 0=768 1=1370
+InnerProduct l24 1 1 t28 t29 0=768 1=1 2=589824
+BinaryOp l25 2 1 t1 t29 t30
+Split l26 1 2 t30 t31 t32
+LayerNorm l27 1 1 t32 t33 0=768 1=1e-6
+InnerProduct l28 1 1 t33 t34 0=3072 1=1 2=2359296
+GELU l29 1 1 t34 t35 0=0
+InnerProduct l30 1 1 t35 t36 0=768 1=1 2=2359296
+BinaryOp l31 2 1 t31 t36 t37
+Split l32 1 2 t37 t38 t39
+Split l33 1 2 t39 t40 t41
+LayerNorm l34 1 1 t41 t42 0=768 1=1e-6
+Split l35 1 3 t42 t43 t44 t45
+MemoryData l36 0 1 t46 0=32 1=1370
+Split l37 1 2 t46 t47 t48
+MemoryData l38 0 1 t49 0=32 1=1370
+Split l39 1 2 t49 t50 t51
+InnerProduct l40 1 1 t43 t52 0=768 1=1 2=589824
+Reshape l41 1 1 t52 t53 0=64 1=12 2=1370
+Permute l42 1 1 t53 t54 0=2
+LayerNorm l43 1 1 t54 t55 0=64 1=1e-5
+RotaryEmbed l44 3 1 t55 t47 t50 t56 0=0
+InnerProduct l45 1 1 t44 t57 0=768 1=1 2=589824
+Reshape l46 1 1 t57 t58 0=64 1=12 2=1370
+Permute l47 1 1 t58 t59 0=2
+LayerNorm l48 1 1 t59 t60 0=64 1=1e-5
+RotaryEmbed l49 3 1 t60 t48 t51 t61 0=0
+InnerProduct l50 1 1 t45 t62 0=768 1=1 2=589824
+Reshape l51 1 1 t62 t63 0=64 1=12 2=1370
+Permute l52 1 1 t63 t64 0=2
+SDPA l53 3 1 t56 t61 t64 t65
+Permute l54 1 1 t65 t66 0=2
+Reshape l55 1 1 t66 t67 0=768 1=1370
+InnerProduct l56 1 1 t67 t68 0=768 1=1 2=589824
+BinaryOp l57 2 1 t40 t68 t69
+Split l58 1 2 t69 t70 t71
+LayerNorm l59 1 1 t71 t72 0=768 1=1e-6
+InnerProduct l60 1 1 t72 t73 0=3072 1=1 2=2359296
+GELU l61 1 1 t73 t74 0=0
+InnerProduct l62 1 1 t74 t75 0=768 1=1 2=2359296
+BinaryOp l63 2 1 t70 t75 t76
+Split l64 1 2 t76 t77 next
+LayerNorm l65 1 1 t77 t79 0=768 1=1e-5
+Crop l66 1 1 t38 t80 -23309=1,1 -23310=1,1370 -23311=1,0
+Crop l67 1 1 t79 t81 -23309=1,1 -23310=1,1370 -23311=1,0
+Concat l68 2 1 t80 t81 t82 0=1
+LayerNorm l69 1 1 t82 t83 0=1536 1=1e-5
+Permute l70 1 1 t83 t84 0=1
+Reshape l71 1 1 t84 t85 0=37 1=37 2=1536
+Convolution l72 1 1 t85 t86 0=192 1=1 3=1 4=0 5=1 6=294912 9=0
+SpatialPosition l73 1 1 t86 features

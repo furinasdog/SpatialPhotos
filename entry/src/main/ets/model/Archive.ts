@@ -1,0 +1,33 @@
+// All file references are relative and fixed except for the camera format.
+export class SpatialManifest {
+  format: string = 'spatialphoto';
+  version: number = 1;
+  original: string = 'original.jpg';
+  originalPreserved: boolean = true;
+  processed: string = 'photo.jpg';
+  width: number = 0;
+  height: number = 0;
+  depth: string = 'depth.bin';
+  depthEncoding: string = 'uint8-row-major-near-white';
+  depthWidth: number = 518;
+  depthHeight: number = 518;
+  background: string = 'background.jpg';
+  backgroundWidth: number = 0;
+  backgroundHeight: number = 0;
+  repair: string = '';
+  repairEncoding: string = '';
+  preview: string = 'preview.mp4';
+  durationMs: number = 4000;
+  fps: number = 24;
+  depthModel: string = 'DA2-Small';
+  repairModel: string = '';
+  upscaleModel: string = '';
+  parallax: number = 0;
+  horizontalTravel: number = 0.060;
+  verticalRatio: number = 0.76;
+  focalPlane: number = 0.47;
+  overscan: number = 0.086;
+  positionX: number = 0;
+  positionY: number = 0;
+  fit: string = 'cover';
+}

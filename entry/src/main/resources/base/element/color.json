@@ -1,0 +1,19 @@
+{
+  "color": [
+    { "name": "canvas", "value": "#F8F9FB" },
+    { "name": "ink", "value": "#191B20" },
+    { "name": "muted", "value": "#5B6371" },
+    { "name": "detail", "value": "#7044B4" },
+    { "name": "detail_tint", "value": "#F0E6FF" },
+    { "name": "rim", "value": "#AAFFFFFF" },
+    { "name": "card_shadow", "value": "#2D202534" },
+    { "name": "primary", "value": "#235FCC" },
+    { "name": "on_primary", "value": "#FFFFFF" },
+    { "name": "tint", "value": "#DCE9FF" },
+    { "name": "surface", "value": "#E9EDF4" },
+    { "name": "raised", "value": "#FFFFFF" },
+    { "name": "danger", "value": "#B92720" },
+    { "name": "scrim", "value": "#66000000" },
+    { "name": "media", "value": "#EBEFF5" }
+  ]
+}

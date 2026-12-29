@@ -1,0 +1,9 @@
+{
+  "name": "spatial-photos",
+  "version": "1.0.0",
+  "license": "GPL-3.0-or-later",
+  "modelVersion": "6.0.0",
+  "description": "Offline spatial photography for HarmonyOS",
+  "dependencies": {},
+  "devDependencies": {}
+}

@@ -1,0 +1,64 @@
+7767517
+62 69
+Input l0 0 1 features3
+Convolution l1 1 1 features3 t1 0=768 1=3 3=2 4=1 5=1 6=5308416 9=0
+Convolution l2 1 1 t1 t2 0=128 1=3 3=1 4=1 5=0 6=884736 9=0
+Split l3 1 2 t2 t3 t4
+ReLU l4 1 1 t4 t5
+Convolution l5 1 1 t5 t6 0=128 1=3 3=1 4=1 5=1 6=147456 9=1
+Convolution l6 1 1 t6 t7 0=128 1=3 3=1 4=1 5=1 6=147456 9=0
+BinaryOp l7 2 1 t7 t3 t8
+Interp l8 1 1 t8 t9 0=2 3=37 4=37 6=1
+Convolution l9 1 1 t9 t10 0=128 1=1 3=1 4=0 5=1 6=16384 9=0
+Input l10 0 1 features2
+Convolution l11 1 1 features2 t12 0=128 1=3 3=1 4=1 5=0 6=442368 9=0
+Split l12 1 2 t12 t13 t14
+ReLU l13 1 1 t14 t15
+Convolution l14 1 1 t15 t16 0=128 1=3 3=1 4=1 5=1 6=147456 9=1
+Convolution l15 1 1 t16 t17 0=128 1=3 3=1 4=1 5=1 6=147456 9=0
+BinaryOp l16 2 1 t17 t13 t18
+BinaryOp l17 2 1 t10 t18 t19
+Split l18 1 2 t19 t20 t21
+ReLU l19 1 1 t21 t22
+Convolution l20 1 1 t22 t23 0=128 1=3 3=1 4=1 5=1 6=147456 9=1
+Convolution l21 1 1 t23 t24 0=128 1=3 3=1 4=1 5=1 6=147456 9=0
+BinaryOp l22 2 1 t24 t20 t25
+Interp l23 1 1 t25 t26 0=2 3=74 4=74 6=1
+Convolution l24 1 1 t26 t27 0=128 1=1 3=1 4=0 5=1 6=16384 9=0
+Input l25 0 1 features1
+Deconvolution l26 1 1 features1 t29 0=192 1=2 3=2 4=0 5=1 6=147456 9=0
+Convolution l27 1 1 t29 t30 0=128 1=3 3=1 4=1 5=0 6=221184 9=0
+Split l28 1 2 t30 t31 t32
+ReLU l29 1 1 t32 t33
+Convolution l30 1 1 t33 t34 0=128 1=3 3=1 4=1 5=1 6=147456 9=1
+Convolution l31 1 1 t34 t35 0=128 1=3 3=1 4=1 5=1 6=147456 9=0
+BinaryOp l32 2 1 t35 t31 t36
+BinaryOp l33 2 1 t27 t36 t37
+Split l34 1 2 t37 t38 t39
+ReLU l35 1 1 t39 t40
+Convolution l36 1 1 t40 t41 0=128 1=3 3=1 4=1 5=1 6=147456 9=1
+Convolution l37 1 1 t41 t42 0=128 1=3 3=1 4=1 5=1 6=147456 9=0
+BinaryOp l38 2 1 t42 t38 t43
+Interp l39 1 1 t43 t44 0=2 3=148 4=148 6=1
+Convolution l40 1 1 t44 t45 0=128 1=1 3=1 4=0 5=1 6=16384 9=0
+Input l41 0 1 features0
+Deconvolution l42 1 1 features0 t47 0=96 1=4 3=4 4=0 5=1 6=147456 9=0
+Convolution l43 1 1 t47 t48 0=128 1=3 3=1 4=1 5=0 6=110592 9=0
+Split l44 1 2 t48 t49 t50
+ReLU l45 1 1 t50 t51
+Convolution l46 1 1 t51 t52 0=128 1=3 3=1 4=1 5=1 6=147456 9=1
+Convolution l47 1 1 t52 t53 0=128 1=3 3=1 4=1 5=1 6=147456 9=0
+BinaryOp l48 2 1 t53 t49 t54
+BinaryOp l49 2 1 t45 t54 t55
+Split l50 1 2 t55 t56 t57
+ReLU l51 1 1 t57 t58
+Convolution l52 1 1 t58 t59 0=128 1=3 3=1 4=1 5=1 6=147456 9=1
+Convolution l53 1 1 t59 t60 0=128 1=3 3=1 4=1 5=1 6=147456 9=0
+BinaryOp l54 2 1 t60 t56 t61
+Interp l55 1 1 t61 t62 0=2 3=296 4=296 6=1
+Convolution l56 1 1 t62 t63 0=128 1=1 3=1 4=0 5=1 6=16384 9=0
+Convolution l57 1 1 t63 t64 0=64 1=3 3=1 4=1 5=1 6=73728 9=0
+Interp l58 1 1 t64 t65 0=2 3=518 4=518 6=1
+SpatialPosition l59 1 1 t65 t66
+Convolution l60 1 1 t66 t67 0=32 1=3 3=1 4=1 5=1 6=18432 9=1
+Convolution l61 1 1 t67 log_depth 0=1 1=1 3=1 4=0 5=1 6=32 9=0

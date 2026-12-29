@@ -1,0 +1,6 @@
+{
+  "name": "libspatial.so",
+  "version": "1.0.0",
+  "description": "Local depth and multiplane renderer",
+  "types": "./Index.d.ts"
+}
