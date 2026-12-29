@@ -72,7 +72,7 @@ node --experimental-transform-types --test tests/*.test.mjs
 hvigorw --no-daemon --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap
 ```
 
-HAP 输出到 `entry/build/default/outputs/default/`。详见[构建、模型转换与测试说明](docs/BUILD.md)。
+HAP 输出到 `entry/build/default/outputs/default/`。可以运行 `python tools/verify_assets.py --hap <HAP 路径>` 检查包内离线文件、权限和竖屏配置。详见[构建、模型转换与测试说明](docs/BUILD.md)。
 
 ## 代码和许可
 

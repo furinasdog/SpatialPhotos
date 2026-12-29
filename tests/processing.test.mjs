@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ImportPlan, Phase, estimatedFraction, label, photoProgress, totalProgress } from '../entry/src/main/ets/model/ImportPlan.ts';
 import { fromDirectory, needsEnhancement, superSize } from '../entry/src/main/ets/model/Photo.ts';
-import { Spring, ComposerMotion, Quality } from '../entry/src/main/ets/model/ComposerMotion.ts';
+import { Spring } from '../entry/src/main/ets/model/Kinetics.ts';
+import { ComposerMotion, Quality } from '../entry/src/main/ets/model/ComposerMotion.ts';
 import { Ripples } from '../entry/src/main/ets/model/Ripples.ts';
 
 test('low-resolution prompt compares the short dimension strictly against physical width', () => {

@@ -1,3 +1,5 @@
+import { Spring } from './Kinetics.ts';
+
 // Positions are in vp, timestamps in seconds. The state machine is independent
 // of ArkUI so that a gesture can be replayed at any display refresh rate.
 export enum Quality { Fast = -1, None = 0, High = 1 }
@@ -14,43 +16,6 @@ function dir(x: number): Quality {
 function mix(t: number): number {
   const p = limit(t, 0, 1);
   return p * p * p * (10 + p * (6 * p - 15));
-}
-
-// Exact solution of a damped oscillator with a first-order drive. The extra pole
-// retains acceleration as well as velocity when the target or stiffness changes.
-export class Spring {
-  speed: number = 0;
-  acceleration: number = 0;
-
-  constructor(public value: number = 0) {}
-
-  snap(to: number): void {
-    this.value = to;
-    this.speed = 0;
-    this.acceleration = 0;
-  }
-
-  step(goal: number, seconds: number, response: number, damping: number): void {
-    const omega = 2 * Math.PI / response;
-    const decay = omega * damping;
-    const freq = omega * Math.sqrt(1 - damping * damping);
-    const angle = freq * seconds;
-    const c = Math.cos(angle);
-    const s = Math.sin(angle) / freq;
-    const e = Math.exp(-decay * seconds);
-    const pole = 6 * omega;
-    const w2 = omega * omega;
-    const impulse = (this.acceleration + 2 * decay * this.speed + w2 * (this.value - goal)) /
-      (pole * pole - 2 * decay * pole + w2);
-    const delta = this.value - goal - impulse;
-    const velocity = this.speed + pole * impulse;
-    const force = impulse * Math.exp(-pole * seconds);
-    const pos = e * (delta * c + (velocity + decay * delta) * s);
-    const vel = e * (velocity * c - (decay * velocity + w2 * delta) * s);
-    this.value = goal + pos + force;
-    this.speed = vel - pole * force;
-    this.acceleration = pole * pole * force - 2 * decay * vel - w2 * pos;
-  }
 }
 
 export class CardPose {
@@ -71,6 +36,24 @@ export class CardPose {
   opacity: number = 0;
 }
 
+// Translation and perspective are applied by the compositor. An unchanged
+// surface can stay cached even while these transforms continue at full rate.
+export function surfaceChanged(shown: CardPose, next: CardPose): boolean {
+  return Math.round(150 * shown.light) !== Math.round(150 * next.light) ||
+    Math.abs(shown.end - next.end) > 0.001 || Math.abs(shown.emphasis - next.emphasis) > 0.001 ||
+    Math.abs(shown.direction - next.direction) > 0.001;
+}
+
+// The card moves continuously. Only update the choice controls when their own
+// geometry, label, opacity or emphasis visibly changes. This keeps the timer,
+// text layout and hidden buttons out of the hover and refraction frame loop.
+export function controlsChanged(shown: CardPose, next: CardPose): boolean {
+  if (next.progress !== shown.progress || next.opacity !== shown.opacity) return true;
+  if (next.progress >= 1) return false;
+  return next.ready !== shown.ready || Math.abs(next.direction - shown.direction) > 0.0005 ||
+    Math.abs(next.emphasis - shown.emphasis) > 0.0005;
+}
+
 export class ComposerMotion {
   state: Interaction = Interaction.Entering;
   reduced: boolean = false;
@@ -86,6 +69,8 @@ export class ComposerMotion {
   private fingerY: number = 0;
   private prevX: number = 0;
   private prevY: number = 0;
+  private travelX: number = 0;
+  private travelY: number = 0;
   private last: number = 0;
   private vx: number = 0;
   private vy: number = 0;
@@ -137,7 +122,8 @@ export class ComposerMotion {
   }
 
   begin(x: number, y: number, time: number, grip: number): boolean {
-    if (this.locked || this.state === Interaction.Held) return false;
+    if (this.locked || this.state === Interaction.Held || !Number.isFinite(x) || !Number.isFinite(y) ||
+      !Number.isFinite(time) || !Number.isFinite(grip)) return false;
     this.chosen = Quality.None;
     this.armed = Quality.None;
     this.set(Interaction.Held);
@@ -145,6 +131,7 @@ export class ComposerMotion {
     this.startY = this.vertical.value;
     this.grabX = this.horizontal.value;
     this.grabY = this.vertical.value;
+    this.travelX = this.travelY = 0;
     this.prevX = this.fingerX = x;
     this.prevY = this.fingerY = y;
     this.last = time;
@@ -157,8 +144,10 @@ export class ComposerMotion {
     return true;
   }
 
-  move(x: number, y: number, time: number): boolean {
-    if (this.state !== Interaction.Held) return false;
+  // Coalesced points affect the velocity estimate only. A threshold crossed
+  // and reversed within one frame must not fire a haptic or commit a choice.
+  sample(x: number, y: number, time: number): void {
+    if (this.state !== Interaction.Held || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(time)) return;
     const dt = time - this.last;
     if (dt > 0.0005) {
       const k = 1 - Math.exp(-dt * 38);
@@ -168,8 +157,13 @@ export class ComposerMotion {
       this.prevX = x;
       this.prevY = y;
     }
-    const dx = x - this.fingerX;
-    const dy = y - this.fingerY;
+  }
+
+  move(x: number, y: number, time: number): boolean {
+    if (this.state !== Interaction.Held || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(time)) return false;
+    this.sample(x, y, time);
+    const dx = this.travelX = x - this.fingerX;
+    const dy = this.travelY = y - this.fingerY;
     const target = this.stretch(this.startX + dx);
     this.horizontal.value = target;
     this.vertical.value = this.startY + 40 * Math.tanh(dy / 98);
@@ -183,8 +177,12 @@ export class ComposerMotion {
 
   release(time: number): void {
     if (this.state !== Interaction.Held) return;
-    const dx = this.prevX - this.fingerX;
-    const dy = this.prevY - this.fingerY;
+    if (!Number.isFinite(time)) {
+      this.cancel();
+      return;
+    }
+    const dx = this.travelX;
+    const dy = this.travelY;
     const hand = dir(this.horizontal.value);
     const decay = Math.exp(-Math.max(0, time - this.last - 0.025) * 32);
     const vx = this.vx * decay;
@@ -204,8 +202,8 @@ export class ComposerMotion {
   private returnHome(vx: number, vy: number): void {
     this.armed = Quality.None;
     this.chosen = Quality.None;
-    this.horizontal.speed = limit(vx * 0.42, -420, 420);
-    this.vertical.speed = limit(vy * 0.32, -240, 240);
+    this.horizontal.carry(limit(vx * 0.42, -420, 420));
+    this.vertical.carry(limit(vy * 0.32, -240, 240));
     this.set(Interaction.Settling);
     if (this.reduced) this.visuals(0);
   }
@@ -224,8 +222,8 @@ export class ComposerMotion {
     this.set(Interaction.Sending);
     this.chosen = choice;
     this.armed = choice;
-    this.horizontal.speed = limit(this.horizontal.speed + vx * 0.5, -670, 670);
-    this.vertical.speed = limit(this.vertical.speed + vy * 0.32, -260, 260);
+    this.horizontal.carry(limit(vx * 0.5, -670, 670));
+    this.vertical.carry(limit(vy * 0.32, -260, 260));
   }
 
   resumeWork(choice: Quality): void {

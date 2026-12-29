@@ -1,7 +1,18 @@
 import { displaySync } from '@kit.ArkGraphics2D';
-import { vibrator } from '@kit.SensorServiceKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
+import { vibrator } from '@kit.SensorServiceKit';
 import { CardPose, ComposerMotion, Interaction, Quality } from '../model/ComposerMotion';
+
+// Both BaseEvent and HistoricalPoint use nanoseconds since boot. Some devices
+// omit the timestamp for synthetic touch events, so keep a monotonic fallback.
+function sampleSeconds(point: BaseEvent | HistoricalPoint): number {
+  if (Number.isFinite(point.timestamp) && point.timestamp > 0) return point.timestamp * 1e-9;
+  try {
+    return systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE, true) * 1e-9;
+  } catch {
+    return Date.now() * 0.001;
+  }
+}
 
 // Input sampling has a separate clock from drawing. A frame only publishes one
 // snapshot, even if the screen reported several touch points in between.
@@ -15,15 +26,16 @@ export class ComposerDriver {
   private loaded: boolean = false;
   private last: number = 0;
   private lastFeel: number = 0;
+  private supportsHaptic?: boolean;
   private finger: number = -1;
   private highRate: boolean = false;
   private height: number = 1;
   private complete: boolean = false;
-  private paint: (pose: CardPose) => void;
+  private paint: (pose: CardPose, elapsed: number) => void;
   private choose: (mode: Quality) => void;
   private leave: () => void;
 
-  constructor(paint: (pose: CardPose) => void, choose: (mode: Quality) => void, leave: () => void) {
+  constructor(paint: (pose: CardPose, elapsed: number) => void, choose: (mode: Quality) => void, leave: () => void) {
     this.paint = paint;
     this.choose = choose;
     this.leave = leave;
@@ -32,7 +44,7 @@ export class ComposerDriver {
   configure(w: number, h: number, reduced: boolean): void {
     this.height = Math.max(1, h);
     this.motion.configure(w, reduced);
-    if (this.loaded) this.paint(this.motion.pose());
+    if (this.loaded) this.paint(this.motion.pose(), 0);
     this.wake();
   }
 
@@ -60,7 +72,7 @@ export class ComposerDriver {
   reoffer(): void {
     this.motion.cancel();
     this.motion.reoffer();
-    if (this.motion.reduced) this.paint(this.motion.pose());
+    if (this.motion.reduced) this.paint(this.motion.pose(), 0);
     this.wake();
   }
 
@@ -91,7 +103,7 @@ export class ComposerDriver {
     if (this.disposed || !this.active) return;
     const decision = this.motion.advance(dt);
     const pose = this.motion.pose();
-    this.paint(pose);
+    this.paint(pose, dt);
     if (decision !== Quality.None) this.choose(decision);
     if (pose.end > 0.992 && !this.complete) {
       this.complete = true;
@@ -147,11 +159,12 @@ export class ComposerDriver {
     this.lastFeel = now;
     try {
       const effect = vibrator.HapticFeedback.EFFECT_SOFT;
-      if (vibrator.isSupportEffectSync(effect)) {
+      if (this.supportsHaptic === undefined) this.supportsHaptic = vibrator.isSupportEffectSync(effect);
+      if (this.supportsHaptic) {
         vibrator.startVibration({ type: 'preset', effectId: effect }, { usage: 'touch' }).catch(() => {});
       }
     } catch {
-      // Respect devices and system policies without touch feedback.
+      this.supportsHaptic = false;
     }
   }
 
@@ -170,14 +183,18 @@ export class ComposerDriver {
       this.wake();
       return;
     }
-    let t = 0;
-    try {
-      t = systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE, true) * 1e-9;
-    } catch {
-      t = Date.now() / 1000;
-    }
+    // Samples carry the device's own monotonic time. JS queue latency must not
+    // turn slow drags into accidental flicks when the renderer is busy.
+    const t = sampleSeconds(event);
     const points = event.changedTouches;
-    if (points.length === 0) return;
+    if (points.length === 0) {
+      if (event.type === TouchType.Up && this.finger !== -1 && !event.touches.length) {
+        this.finger = -1;
+        this.motion.release(t);
+        this.wake();
+      }
+      return;
+    }
     if (event.type === TouchType.Down) {
       const p = points[0];
       if (this.finger === -1 && this.motion.begin(p.windowX, p.windowY, t, (p.y / this.height - 0.5) * 2)) {
@@ -188,6 +205,14 @@ export class ComposerDriver {
     }
     for (const p of points) {
       if (p.id !== this.finger) continue;
+      if (event.type === TouchType.Move) {
+        for (const previous of event.getHistoricalPoints()) {
+          const input = previous.touchObject;
+          if (input.id !== this.finger) continue;
+          const at = sampleSeconds(previous);
+          if (at < t) this.motion.sample(input.windowX, input.windowY, at);
+        }
+      }
       if (this.motion.move(p.windowX, p.windowY, t)) this.feel();
       if (event.type === TouchType.Up) {
         this.finger = -1;

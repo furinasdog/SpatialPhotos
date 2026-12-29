@@ -1,9 +1,13 @@
 import { drawing, common2D } from '@kit.ArkGraphics2D';
 import { image } from '@kit.ImageKit';
-import { CardPose } from '../model/ComposerMotion';
+import { CardPose, surfaceChanged } from '../model/ComposerMotion';
 import { Ripple, Ripples, REVEAL_SECONDS, smoothStep } from '../model/Ripples';
 
 export const GUTTER = 3;
+const CREST_STOPS: number[] = [0, 0.07, 0.24, 0.39, 0.485, 0.53, 0.64, 0.79, 1];
+const CREST_COLORS: number[] = [0x000d2b52, 0x04062450, 0x52112d52, 0x1b0a1e3f, 0x40b2e6ff,
+  0xaaf5feff, 0x45a2e1ff, 0x19042a51, 0x000b2352];
+const GLINT_COLORS: number[] = [0x00ffffff, 0x38ffffff, 0x00ffffff];
 
 // The card is one transparent surface. Clip the image and stroke the contour in
 // the same physical coordinates. The extra gutter survives perspective sampling.
@@ -21,7 +25,14 @@ export class PhotoSheet extends DrawModifier {
   private idle: number = 0x66ffffff;
   private left: number = 0xff235fcc;
   private right: number = 0xff7044b4;
-  private clock: number = 0;
+  private readonly crestColors: number[] = [];
+  private readonly crestPositions: number[] = [];
+  private clip?: drawing.RoundRect;
+  private contour?: drawing.RoundRect;
+  private clipWidth: number = 0;
+  private clipHeight: number = 0;
+  private clipRadius: number = 0;
+  private contourWidth: number = 0;
   private elapsed: number = 0;
   private reveal: number = 0;
   private water: boolean = false;
@@ -65,14 +76,17 @@ export class PhotoSheet extends DrawModifier {
     this.current = undefined;
   }
 
-  animate(pose: CardPose, corner: number, reduced: boolean, water: boolean, dots: boolean): void {
+  animate(pose: CardPose, corner: number, reduced: boolean, water: boolean, dots: boolean, seconds: number): void {
+    // All transforms and the refraction advance on the same display timestamp.
+    // Keep the surface cached while only transforms or sub-alpha changes occur.
+    const radius = corner * this.density;
+    if (!water && !this.water && !this.reveal && reduced === this.reduced && this.corner === radius &&
+      !surfaceChanged(this.frame, pose)) return;
     this.dots = dots;
     this.frame = pose;
-    this.corner = corner * this.density;
+    this.corner = radius;
     this.reduced = reduced;
-    const now = Date.now() * 0.001;
-    const dt = Math.max(0, Math.min(0.070, now - this.clock));
-    this.clock = now;
+    const dt = Number.isFinite(seconds) ? Math.max(0, Math.min(0.070, seconds)) : 0;
     if (!this.water && water) this.elapsed = 0;
     this.water = water && !reduced;
     if (this.water) this.elapsed += dt;
@@ -100,15 +114,13 @@ export class PhotoSheet extends DrawModifier {
     const range = wave.radius + wave.width;
     // A trough, refracted highlight and secondary reflection follow the displaced
     // texels. The softly shaded sides give the wave depth even on a flat sky.
-    const stops = [0, 0.07, 0.24, 0.39, 0.485, 0.53, 0.64, 0.79, 1];
-    const colors = [0x000d2b52, 0x04062450, 0x52112d52, 0x1b0a1e3f, 0x40b2e6ff,
-      0xaaf5feff, 0x45a2e1ff, 0x19042a51, 0x000b2352];
-    const shaderColors: number[] = [];
-    const positions: number[] = [];
-    for (let i = 0; i < stops.length; ++i) {
-      const t = (wave.radius + wave.width * (stops[i] * 2 - 1)) / range;
+    const shaderColors = this.crestColors;
+    const positions = this.crestPositions;
+    shaderColors.length = positions.length = 0;
+    for (let i = 0; i < CREST_STOPS.length; ++i) {
+      const t = (wave.radius + wave.width * (CREST_STOPS[i] * 2 - 1)) / range;
       if (t < 0) continue;
-      shaderColors.push(colors[i]);
+      shaderColors.push(CREST_COLORS[i]);
       positions.push(Math.min(1, t));
     }
     const shader = drawing.ShaderEffect.createRadialGradient({ x: x, y: y }, range,
@@ -173,7 +185,7 @@ export class PhotoSheet extends DrawModifier {
     if (this.reduced || Math.abs(shine) < 0.02) return;
     const x = w * (0.5 + 0.72 * shine);
     const shader = drawing.ShaderEffect.createLinearGradient({ x: x - w * 0.42, y: 0 },
-      { x: x + w * 0.26, y: w * 0.22 }, [0x00ffffff, 0x38ffffff, 0x00ffffff], drawing.TileMode.CLAMP);
+      { x: x + w * 0.26, y: w * 0.22 }, GLINT_COLORS, drawing.TileMode.CLAMP);
     this.brush.setShaderEffect(shader);
     this.brush.setAlpha(Math.round(150 * Math.abs(shine)));
     canvas.attachBrush(this.brush);
@@ -190,9 +202,13 @@ export class PhotoSheet extends DrawModifier {
     const emphasis = smoothStep((Math.abs(p.direction) - 0.3) / 0.62);
     const tint = p.direction > 0 ? this.right : this.left;
     const width = Math.max(1, this.density * (0.62 + p.emphasis * 1.37));
-    const inset = 0.32 * width;
-    const r = Math.max(0, this.corner - inset);
-    const shape = new drawing.RoundRect({ left: inset, top: inset, right: w - inset, bottom: h - inset }, r, r);
+    if (!this.contour || this.contourWidth !== width) {
+      this.contourWidth = width;
+      const inset = 0.32 * width;
+      const r = Math.max(0, this.corner - inset);
+      this.contour = new drawing.RoundRect({ left: inset, top: inset, right: w - inset, bottom: h - inset }, r, r);
+    }
+    const shape = this.contour;
     for (let i = 0; i < 2; ++i) {
       const c = i === 0 ? this.idle : tint;
       const opacity = alpha * (i === 0 ? 1 - emphasis : emphasis);
@@ -215,8 +231,14 @@ export class PhotoSheet extends DrawModifier {
     canvas.save();
     canvas.translate(g, g);
     canvas.save();
-    const shape = new drawing.RoundRect({ left: 0, top: 0, right: w, bottom: h }, this.corner, this.corner);
-    canvas.clipRoundRect(shape, drawing.ClipOp.INTERSECT, true);
+    if (!this.clip || w !== this.clipWidth || h !== this.clipHeight || this.corner !== this.clipRadius) {
+      this.clipWidth = w;
+      this.clipHeight = h;
+      this.clipRadius = this.corner;
+      this.contour = undefined;
+      this.clip = new drawing.RoundRect({ left: 0, top: 0, right: w, bottom: h }, this.corner, this.corner);
+    }
+    canvas.clipRoundRect(this.clip, drawing.ClipOp.INTERSECT, true);
     const warp = ((this.water && !this.dots) || this.reveal > 0) && this.frame.end < 0.001;
     if (warp) this.waves.update(w, h, this.elapsed, this.water ? this.frame.progress : 0, this.reveal);
     if (this.previous && warp) {

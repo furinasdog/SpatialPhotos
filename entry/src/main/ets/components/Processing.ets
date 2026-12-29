@@ -1,7 +1,8 @@
+import { AttributeUpdater } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { Photo, clamp } from '../model/Photo';
-import { CardPose, Quality } from '../model/ComposerMotion';
+import { CardPose, Quality, controlsChanged } from '../model/ComposerMotion';
 import { Phase, label } from '../model/ImportPlan';
 import { FrameSink } from '../services/ImportJob';
 import { openPhoto } from '../services/Images';
@@ -9,6 +10,26 @@ import { ComposerDriver } from '../services/ComposerDriver';
 import { Action, Tone, ease, spring } from './Actions';
 import { GUTTER, PhotoSheet } from './PhotoSheet';
 import { ModeAction } from './ModeAction';
+
+// Apply only transform attributes on display ticks. Geometry, text and
+// accessibility stay in the declarative tree and change on layout or UI events.
+class CardTransform extends AttributeUpdater<StackAttribute> {
+  private readonly paint: (target: StackAttribute) => void;
+
+  constructor(paint: (target: StackAttribute) => void) {
+    super();
+    this.paint = paint;
+  }
+
+  initializeModifier(target: StackAttribute): void {
+    this.paint(target);
+  }
+
+  refresh(): void {
+    const node = this.attribute;
+    if (node) this.paint(node);
+  }
+}
 
 @Component
 export struct Processing {
@@ -36,7 +57,9 @@ export struct Processing {
   cancel: () => void = () => {};
   choose: (mode: Quality) => void = () => {};
   leave: () => void = () => {};
-  @State private pose: CardPose = new CardPose();
+  private pose: CardPose = new CardPose();
+  @State private controls: CardPose = new CardPose();
+  @State private exitFraction: number = 0;
   @State private map?: image.PixelMap = undefined;
   @State private aspect: number = 1;
   @State private stageW: number = 360;
@@ -46,10 +69,33 @@ export struct Processing {
   private live: boolean = false;
   private readonly stages: string[] = ['', '', '', '保留原图', '读取照片', '正在超分', '超分完成',
     '生成景深', '生成高精景深', '补全遮挡区域', '保存照片', '生成缩略图', '空间效果', '加入照片墙', '已完成'];
-  private readonly driver: ComposerDriver = new ComposerDriver((frame: CardPose) => {
+  private readonly cardShadow: CardTransform = new CardTransform((node: StackAttribute) => {
+    node.translate({ x: -this.pose.x * 0.085, y: 11 * this.pose.lift })
+      .opacity(this.opposite() * (0.78 + 0.19 * this.pose.lift));
+  });
+  private readonly tiltX: CardTransform = new CardTransform((node: StackAttribute) => {
+    node.rotate({ x: 1, y: 0, z: 0, angle: this.pose.pitch * this.opposite(), perspective: 880 });
+  });
+  private readonly tiltY: CardTransform = new CardTransform((node: StackAttribute) => {
+    const scale = this.cardScale();
+    node.rotate({ x: 0, y: 1, z: 0, angle: this.pose.yaw * this.opposite(), perspective: 880 })
+      .scale({ x: scale, y: scale });
+  });
+  private readonly positionCard: CardTransform = new CardTransform((node: StackAttribute) => {
+    node.rotate({ angle: this.pose.roll * this.opposite() })
+      .translate({ x: this.offsetX(), y: this.offsetY() });
+  });
+  private readonly driver: ComposerDriver = new ComposerDriver((frame: CardPose, elapsed: number) => {
     if (!this.live) return;
     this.pose = frame;
-    this.sheet.animate(frame, this.radius(), this.reduced, this.isWorking() && this.phase !== Phase.Enhanced && this.phase < Phase.Reveal, this.dots);
+    if (controlsChanged(this.controls, frame)) this.controls = frame;
+    if (frame.end !== this.exitFraction) this.exitFraction = frame.end;
+    this.cardShadow.refresh();
+    this.tiltX.refresh();
+    this.tiltY.refresh();
+    this.positionCard.refresh();
+    const running = this.isWorking() && this.phase !== Phase.Enhanced && this.phase < Phase.Reveal;
+    this.sheet.animate(frame, this.radius(), this.reduced, running, this.dots, elapsed);
   }, (mode: Quality) => {
     if (this.live && !this.isWorking()) this.choose(mode);
   }, () => {
@@ -131,7 +177,7 @@ export struct Processing {
   }
 
   private accent(): Resource {
-    return (this.isWorking() ? this.quality > 0 : this.pose.direction > 0) ? $r('app.color.detail') : $r('app.color.primary');
+    return (this.isWorking() ? this.quality > 0 : this.controls.direction > 0) ? $r('app.color.detail') : $r('app.color.primary');
   }
 
   private cardWidth(): number {
@@ -149,32 +195,32 @@ export struct Processing {
   }
 
   private surfaceW(): number {
-    return this.cardWidth() * (1 - this.pose.end) + this.tileWidth() * this.pose.end;
+    return this.cardWidth() * (1 - this.exitFraction) + this.tileWidth() * this.exitFraction;
   }
 
   private surfaceH(): number {
-    return this.cardWidth() / this.aspect * (1 - this.pose.end) + this.tileHeight() * this.pose.end;
+    return this.cardWidth() / this.aspect * (1 - this.exitFraction) + this.tileHeight() * this.exitFraction;
   }
 
   private opposite(): number {
-    return Math.max(0, 1 - this.pose.end);
+    return Math.max(0, 1 - this.exitFraction);
   }
 
   private radius(): number {
-    return Math.min(this.surfaceW() * 0.12, this.surfaceH() * 0.12, 21 - this.pose.end * (this.compact ? 9 : 3));
+    return Math.min(this.surfaceW() * 0.12, this.surfaceH() * 0.12, 21 - this.exitFraction * (this.compact ? 9 : 3));
   }
 
   private cardScale(): number {
-    return this.pose.scale * this.opposite() + this.pose.end;
+    return this.pose.scale * this.opposite() + this.exitFraction;
   }
 
   private offsetX(): number {
-    return this.pose.x * this.opposite() + (this.compact ? (12 + this.tileWidth() / 2 - this.stageW / 2) * this.pose.end : 0);
+    return this.pose.x * this.opposite() + (this.compact ? (12 + this.tileWidth() / 2 - this.stageW / 2) * this.exitFraction : 0);
   }
 
   private offsetY(): number {
     const air = Math.min(18, Math.max(0, (this.stageH - this.cardWidth() / this.aspect) * 0.09));
-    return (this.pose.y + air) * this.opposite() + (10 + (this.tileHeight() - this.stageH) / 2) * this.pose.end;
+    return (this.pose.y + air) * this.opposite() + (10 + (this.tileHeight() - this.stageH) / 2) * this.exitFraction;
   }
 
   private title(): string {
@@ -188,8 +234,8 @@ export struct Processing {
   }
 
   private hint(): string {
-    if (this.pose.ready !== Quality.None) {
-      return '松手，选择' + label(this.phase, this.pose.ready);
+    if (this.controls.ready !== Quality.None) {
+      return '松手，选择' + label(this.phase, this.controls.ready);
     }
     if (this.phase === Phase.UpscaleChoice) {
       if (this.alwaysAsk) return this.count > 1 ? '整批照片统一选择是否超分' : '是否在生成景深前提升分辨率';
@@ -208,27 +254,27 @@ export struct Processing {
 
   @Builder
   private card() {
-    // Keep both penumbrae inside the projected contour, including at high yaw.
+    // Reuse the blurred shadow. Animate only the position and opacity instead
+    // of changing the blur kernel on every frame of a long-running job.
     Stack() {
       Stack() {
-      Column().width('91%').height('89%').borderRadius(this.radius())
-        .backgroundColor($r('app.color.card_shadow'))
-        .shadow({ radius: 24 + 17 * this.pose.lift, color: $r('app.color.card_shadow'),
-          offsetY: 10 + 11 * this.pose.lift, offsetX: -this.pose.x * 0.085 })
-        .opacity(this.opposite())
-      Column()
-        .width('100%').height('100%')
-        .drawModifier(this.sheet)
-        .renderGroup(true)
-        .accessibilityText('所选照片')
+        Stack().width('91%').height('89%').borderRadius(this.radius())
+          .backgroundColor($r('app.color.card_shadow'))
+          .shadow({ radius: 31, color: $r('app.color.card_shadow'), offsetY: 10 })
+          .renderGroup(true)
+          .attributeModifier(this.cardShadow)
+        Column()
+          .width('100%').height('100%')
+          .drawModifier(this.sheet)
+          .renderGroup(true)
+          .accessibilityText('所选照片')
+      }
+      .width(this.surfaceW() + 2 * GUTTER).height(this.surfaceH() + 2 * GUTTER)
+      .attributeModifier(this.tiltX)
     }
     .width(this.surfaceW() + 2 * GUTTER).height(this.surfaceH() + 2 * GUTTER)
-    .rotate({ x: 1, y: 0, z: 0, angle: this.pose.pitch * this.opposite(), perspective: 880 })
-    }
-    .width(this.surfaceW() + 2 * GUTTER).height(this.surfaceH() + 2 * GUTTER)
-    .rotate({ x: 0, y: 1, z: 0, angle: this.pose.yaw * this.opposite(), perspective: 880 })
-    .scale({ x: this.cardScale(), y: this.cardScale() })
-    .opacity(this.pose.opacity)
+    .attributeModifier(this.tiltY)
+    .opacity(this.controls.opacity)
     .hitTestBehavior(HitTestMode.None)
   }
 
@@ -240,8 +286,7 @@ export struct Processing {
           this.card()
         }
         .width('100%').height('100%')
-        .rotate({ angle: this.pose.roll * this.opposite() })
-        .translate({ x: this.offsetX(), y: this.offsetY() })
+        .attributeModifier(this.positionCard)
         .hitTestBehavior(HitTestMode.None)
       } else if (this.failed) {
         Text('无法读取图片，请换一张照片').fontSize(16).fontColor($r('app.color.muted'))
@@ -265,11 +310,11 @@ export struct Processing {
 
   @Builder
   private mode(side: Quality) {
-    ModeAction({ side: side, phase: this.phase, affinity: this.pose.direction, emphasis: this.pose.emphasis,
-      ready: this.pose.ready, active: !!this.map && !this.isWorking(),
+    ModeAction({ side: side, phase: this.phase, affinity: this.controls.direction, emphasis: this.controls.emphasis,
+      ready: this.controls.ready, active: !!this.map && !this.isWorking(),
       select: (value: Quality) => this.driver.tap(value) })
       .layoutWeight(1)
-      .translate({ x: this.reduced ? 0 : side * -50 * this.pose.progress, y: 14 * (1 - this.pose.opacity) })
+      .translate({ x: this.reduced ? 0 : side * -50 * this.controls.progress, y: 14 * (1 - this.controls.opacity) })
   }
 
   @Builder
@@ -278,22 +323,24 @@ export struct Processing {
       if (this.failed) {
         Action({ label: '返回', textOnly: true, tone: Tone.Secondary, span: 116, action: this.cancel })
       } else {
-        Column({ space: 23 }) {
-          Text(this.hint())
-            .fontColor(this.pose.ready === Quality.None ? $r('app.color.muted') : this.accent())
-            .fontSize(14).fontWeight(FontWeight.Medium).maxLines(1)
-            .scale({ x: 1 + 0.055 * this.pose.emphasis, y: 1 + 0.055 * this.pose.emphasis })
-            .translate({ x: this.pose.direction * 10 })
-          Row({ space: 16 }) {
-            this.mode(Quality.Fast)
-            this.mode(Quality.High)
+        if (!this.isWorking() || this.controls.progress < 0.999) {
+          Column({ space: 23 }) {
+            Text(this.hint())
+              .fontColor(this.controls.ready === Quality.None ? $r('app.color.muted') : this.accent())
+              .fontSize(14).fontWeight(FontWeight.Medium).maxLines(1)
+              .scale({ x: 1 + 0.055 * this.controls.emphasis, y: 1 + 0.055 * this.controls.emphasis })
+              .translate({ x: this.controls.direction * 10 })
+            Row({ space: 16 }) {
+              this.mode(Quality.Fast)
+              this.mode(Quality.High)
+            }
+            .width('100%')
           }
           .width('100%')
+          .opacity(this.controls.opacity * (1 - this.controls.progress))
+          .enabled(!this.isWorking())
+          .accessibilityLevel(this.isWorking() ? 'no-hide-descendants' : 'auto')
         }
-        .width('100%')
-        .opacity(this.pose.opacity * (1 - this.pose.progress))
-        .enabled(!this.isWorking())
-        .accessibilityLevel(this.isWorking() ? 'no-hide-descendants' : 'auto')
         if (this.isWorking()) {
           Column({ space: 9 }) {
             Row({ space: 8 }) {
@@ -317,7 +364,7 @@ export struct Processing {
               action: this.cancel })
           }
           .width('100%')
-          .opacity(this.pose.progress).translate({ y: (1 - this.pose.progress) * 24 })
+          .opacity(this.controls.progress).translate({ y: (1 - this.controls.progress) * 24 })
         }
       }
     }

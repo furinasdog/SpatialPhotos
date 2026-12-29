@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { displaySync } from '@kit.ArkGraphics2D';
 import { CardPose } from '../model/ComposerMotion';
 import { samples } from '../model/Photo';
-import { openPhoto } from '../services/Images';
+import { cover, openPhoto } from '../services/Images';
 import { Action, Tone, reveal, spring } from './Actions';
 import { PhotoSheet } from './PhotoSheet';
 
@@ -11,22 +11,30 @@ struct EffectDemo {
   @StorageProp('dots') @Watch('play') dots: boolean = false;
   @StorageProp('foreground') @Watch('play') visible: boolean = true;
   @StorageProp('reduceMotion') @Watch('play') reduced: boolean = false;
+  @State private loaded: boolean = false;
   private readonly sheet: PhotoSheet = new PhotoSheet();
   private readonly pose: CardPose = new CardPose();
   private alive: boolean = false;
   private sync?: displaySync.DisplaySync;
-  private deadline: number = 0;
+  private lastFrame: number = 0;
+  private remaining: number = 0;
 
-  private readonly paint = (): void => {
-    const moving = this.alive && this.visible && !this.reduced && Date.now() < this.deadline;
-    this.sheet.animate(this.pose, 15, this.reduced, moving, this.dots);
+  private readonly paint = (info: displaySync.IntervalInfo): void => {
+    if (!this.alive) return;
+    const elapsed = this.lastFrame > 0 ? (info.timestamp - this.lastFrame) * 1e-9 : 1 / 60;
+    this.lastFrame = info.timestamp;
+    this.remaining -= Math.max(0, elapsed);
+    const moving = this.visible && !this.reduced && this.remaining > 0;
+    this.sheet.animate(this.pose, 15, this.reduced, moving, this.dots, elapsed);
     if (!moving) this.sync?.stop();
   };
 
   private play(): void {
-    if (!this.alive) return;
-    this.deadline = Date.now() + 4950;
-    this.paint();
+    if (!this.alive || !this.loaded) return;
+    this.lastFrame = 0;
+    this.remaining = 4.95;
+    this.sheet.animate(this.pose, 15, this.reduced, false, this.dots, 0);
+    if (!this.visible || this.reduced) this.sync?.stop();
     if (this.visible && !this.reduced) this.sync?.start();
   }
 
@@ -47,6 +55,7 @@ struct EffectDemo {
         return;
       }
       this.sheet.show(photo, 16 / 9, false);
+      this.loaded = true;
       this.play();
     }).catch(() => {});
   }
@@ -59,8 +68,15 @@ struct EffectDemo {
   }
 
   build() {
-    Column().width('100%').aspectRatio(16 / 9).drawModifier(this.sheet)
-      .onClick(() => this.play()).accessibilityText('重播处理效果')
+    Stack() {
+      if (!this.loaded) {
+        Image(cover(samples()[1])).width('100%').height('100%').objectFit(ImageFit.Cover)
+          .borderRadius(15).draggable(false).accessibilityLevel('no')
+      }
+      Column().width('100%').height('100%').drawModifier(this.sheet)
+    }
+    .width('100%').aspectRatio(16 / 9)
+    .onClick(() => this.play()).accessibilityText('重播处理效果')
   }
 }
 

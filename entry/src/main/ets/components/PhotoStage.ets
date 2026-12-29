@@ -1,3 +1,5 @@
+import { AttributeUpdater } from '@kit.ArkUI';
+import { CameraFrames } from '../model/Motion';
 import type { SpatialPlane } from 'libspatial.so';
 import { Photo, clamp } from '../model/Photo';
 import { cover } from '../services/Images';
@@ -5,18 +7,43 @@ import { MotionDriver } from '../services/MotionDriver';
 import { ease } from './Actions';
 import { ContinuousPhoto } from './ContinuousPhoto';
 
+// Bind each plane once. Only its translation changes with the camera. Do not
+// re-evaluate the Image source, interpolation and geometry on every sensor tick.
+class PlaneOffset extends AttributeUpdater<ImageAttribute> {
+  private x: number = 0;
+  private y: number = 0;
+  private readonly shift: number;
+
+  constructor(shift: number) {
+    super();
+    this.shift = shift;
+  }
+
+  initializeModifier(image: ImageAttribute): void {
+    image.translate({ x: this.x, y: this.y });
+  }
+
+  project(dx: number, dy: number): void {
+    const x = dx * this.shift;
+    const y = dy * this.shift;
+    if (x === this.x && y === this.y) return;
+    this.x = x;
+    this.y = y;
+    this.attribute?.translate({ x: x, y: y });
+  }
+}
+
 @Component
 export struct PhotoStage {
   @StorageProp('reduceMotion') reduced: boolean = false;
   @Require @Prop photo: Photo;
   driver?: MotionDriver;
   @Link layers: SpatialPlane[];
-  @Prop cameraX: number = 0;
-  @Prop cameraY: number = 0;
-  @Prop power: number = 0;
+  @Require camera: CameraFrames;
+  @Prop @Watch('reproject') power: number = 0;
   @Prop original: boolean = false;
-  @Prop cropRatio: number = 0;
-  @Prop fill: boolean = true;
+  @Prop @Watch('reproject') cropRatio: number = 0;
+  @Prop @Watch('reproject') fill: boolean = true;
   @Link panX: number;
   @Link panY: number;
   tap: () => void = () => {};
@@ -24,6 +51,40 @@ export struct PhotoStage {
   @State private availableHeight: number = 1;
   private initialX: number = 0;
   private initialY: number = 0;
+
+  private readonly offsets: Map<number, PlaneOffset> = new Map();
+
+  aboutToAppear(): void {
+    this.camera.attach(this.project);
+  }
+
+  aboutToDisappear(): void {
+    this.camera.detach(this.project);
+    this.offsets.clear();
+  }
+
+  private planeOffset(shift: number): PlaneOffset {
+    let offset = this.offsets.get(shift);
+    if (!offset) {
+      offset = new PlaneOffset(shift);
+      const distance = this.travel();
+      offset.project(this.camera.x * distance, this.camera.y * distance * 0.76);
+      this.offsets.set(shift, offset);
+    }
+    return offset;
+  }
+
+  private reproject(): void {
+    this.project(this.camera.x, this.camera.y);
+  }
+
+  private readonly project = (x: number, y: number): void => {
+    if (!this.offsets.size) return;
+    const distance = this.travel();
+    const dx = x * distance;
+    const dy = y * distance * 0.76;
+    for (const offset of this.offsets.values()) offset.project(dx, dy);
+  };
 
   private aspect(): number {
     return this.photo.width / this.photo.height;
@@ -85,17 +146,15 @@ export struct PhotoStage {
             Stack({ alignContent: Alignment.TopStart }) {
               ForEach(this.layers, (plane: SpatialPlane) => {
                 if (plane.mesh) {
-                  ContinuousPhoto({ plane: plane, horizontal: this.cameraX * this.power / 100,
-                    vertical: this.cameraY * this.power * 0.0076 })
+                  ContinuousPhoto({ plane: plane, camera: this.camera, power: this.power })
                 } else {
                   Image(plane.map)
-                  .width(this.imageW() * plane.width).height(this.imageH() * plane.height)
-                  .position({ x: this.imageW() * plane.left, y: this.imageH() * plane.top })
-                  .objectFit(ImageFit.Fill)
-                  .interpolation(ImageInterpolation.Medium)
-                  .draggable(false)
-                  .translate({ x: this.cameraX * this.travel() * plane.shift,
-                    y: this.cameraY * this.travel() * plane.shift * 0.76 })
+                    .width(this.imageW() * plane.width).height(this.imageH() * plane.height)
+                    .position({ x: this.imageW() * plane.left, y: this.imageH() * plane.top })
+                    .objectFit(ImageFit.Fill)
+                    .interpolation(ImageInterpolation.Medium)
+                    .draggable(false)
+                    .attributeModifier(this.planeOffset(plane.shift))
                 }
               }, (plane: SpatialPlane) => this.photo.id + '-' + plane.shift)
             }
@@ -120,6 +179,7 @@ export struct PhotoStage {
     .onAreaChange((_old: Area, a: Area) => {
       this.availableWidth = Math.max(1, Number(a.width));
       this.availableHeight = Math.max(1, Number(a.height));
+      this.reproject();
     })
     .gesture(GestureGroup(GestureMode.Exclusive,
       PanGesture({ distance: 3 })

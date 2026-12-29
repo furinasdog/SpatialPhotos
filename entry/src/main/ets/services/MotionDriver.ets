@@ -7,7 +7,9 @@ export class MotionDriver {
   private readonly tilt: Tilt = new Tilt();
   private clock?: displaySync.DisplaySync;
   private rendering: boolean = false;
+  private highRate: boolean = false;
   private previous: number = 0;
+  private coast: number = 0;
   private touching: boolean = false;
   private origin: Vec = new Vec();
   private sensing: boolean = false;
@@ -28,6 +30,10 @@ export class MotionDriver {
     if (!this.rendering || this.disposed) return;
     const dt = this.previous > 0 ? (info.timestamp - this.previous) * 1e-9 : 1 / 60;
     this.previous = info.timestamp;
+    if (!this.touching && this.highRate) {
+      this.coast += dt;
+      if (this.coast > 0.36) this.setRate(false);
+    }
     this.spring.step(dt, this.touching);
     this.paint(this.spring.x, this.spring.y);
     if (!this.spring.moving()) this.stopFrames();
@@ -39,6 +45,16 @@ export class MotionDriver {
       this.clock?.stop();
     }
     this.previous = 0;
+  }
+
+  private setRate(dragging: boolean): void {
+    if (!this.clock) return;
+    try {
+      this.clock.setExpectedFrameRateRange({ min: 60, expected: dragging ? 120 : 60, max: dragging ? 120 : 60 });
+      this.highRate = dragging;
+    } catch {
+      // The system chooses the available refresh rate on fixed-frequency panels.
+    }
   }
 
   private move(x: number, y: number): void {
@@ -55,6 +71,9 @@ export class MotionDriver {
       if (!this.clock) {
         this.clock = displaySync.create();
         this.clock.on('frame', this.frame);
+        this.setRate(this.touching);
+      } else if (this.highRate !== this.touching) {
+        this.setRate(this.touching);
       }
       this.rendering = true;
       this.clock.start();
@@ -115,6 +134,7 @@ export class MotionDriver {
       try { sensor.off(sensor.SensorId.ROTATION_VECTOR, this.attitude); } catch {}
     }
     this.touching = false;
+    if (this.highRate) this.setRate(false);
     this.stopFrames();
   }
 
@@ -125,7 +145,9 @@ export class MotionDriver {
   }
 
   startDrag(): void {
+    this.coast = 0;
     this.touching = true;
+    if (!this.highRate) this.setRate(true);
     this.origin = new Vec(this.spring.x, this.spring.y);
   }
 

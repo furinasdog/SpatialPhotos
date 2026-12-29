@@ -1,5 +1,6 @@
 import { drawing } from '@kit.ArkGraphics2D';
 import { image } from '@kit.ImageKit';
+import { CameraFrames } from '../model/Motion';
 import type { SpatialPlane } from 'libspatial.so';
 
 // A single textured grid keeps the projection continuous on fine contours. Reuse
@@ -58,18 +59,26 @@ class SurfaceDrawing extends DrawModifier {
 @Component
 export struct ContinuousPhoto {
   @Require plane: SpatialPlane;
-  @Prop @Watch('updateView') horizontal: number = 0;
-  @Prop @Watch('updateView') vertical: number = 0;
+  @Require camera: CameraFrames;
+  @Prop @Watch('powerChanged') power: number = 0;
   private readonly modifier: SurfaceDrawing = new SurfaceDrawing();
 
   aboutToAppear(): void {
     this.modifier.load(this.plane);
-    this.updateView();
+    this.camera.attach(this.updateView);
   }
 
-  private updateView(): void {
-    this.modifier.view(this.horizontal, this.vertical);
+  aboutToDisappear(): void {
+    this.camera.detach(this.updateView);
   }
+
+  private powerChanged(): void {
+    this.updateView(this.camera.x, this.camera.y);
+  }
+
+  private readonly updateView = (x: number, y: number): void => {
+    this.modifier.view(x * this.power / 100, y * this.power * 0.0076);
+  };
 
   build() {
     Column().width('100%').height('100%').drawModifier(this.modifier)

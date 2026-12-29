@@ -8,6 +8,7 @@ import { originalName } from '../services/Sources';
 import { ConfirmMoving, ExportSheet } from './ExportSheet';
 import { Photo, PhotoAction, DEFAULT_POWER } from '../model/Photo';
 import { loadLayers, releaseLayers } from '../services/Images';
+import { CameraFrames } from '../model/Motion';
 import { MotionDriver } from '../services/MotionDriver';
 import { ExportJob, ExportType, ExportResult, Framing, ViewPose } from '../services/Export';
 import { PhotoStage } from './PhotoStage';
@@ -37,8 +38,7 @@ export struct Preview {
   @StorageProp('foreground') @Watch('listenIfNeeded') foreground: boolean = true;
   @State power: number = 65;
   @State private layers: SpatialPlane[] = [];
-  @State private cameraX: number = 0;
-  @State private cameraY: number = 0;
+  private readonly camera: CameraFrames = new CameraFrames();
   @State private loaded: boolean = false;
   @State private sensorOn: boolean = true;
   @State private original: boolean = false;
@@ -56,10 +56,7 @@ export struct Preview {
   private lastStrength: number = DEFAULT_POWER;
   private menuOpen: boolean = false;
   private job?: ExportJob;
-  private driver: MotionDriver = new MotionDriver((x: number, y: number) => {
-    this.cameraX = x;
-    this.cameraY = y;
-  }, () => {
+  private readonly driver: MotionDriver = new MotionDriver(this.camera.move, () => {
     this.sensorOn = false;
     this.notify('未读到姿态数据，可以拖动照片查看');
   });
@@ -253,7 +250,7 @@ export struct Preview {
     this.busy = true;
     this.progress = 0;
     this.listenIfNeeded();
-    const pose = new ViewPose(this.cameraX, this.cameraY, this.original ? 0 : this.power / 100);
+    const pose = new ViewPose(this.camera.x, this.camera.y, this.original ? 0 : this.power / 100);
     const frame = this.framing ? new Framing(this.cropRatio, this.panX, this.panY) : undefined;
     try {
       const result = await job.run(kind, this.photo, pose, frame, this.fill);
@@ -457,8 +454,8 @@ export struct Preview {
           this.header()
         }
         Column() {
-          PhotoStage({ photo: this.photo, driver: this.driver, layers: $layers, cameraX: this.cameraX,
-            cameraY: this.cameraY, original: this.original, power: this.power, fill: this.fill,
+          PhotoStage({ photo: this.photo, driver: this.driver, layers: $layers, camera: this.camera,
+            original: this.original, power: this.power, fill: this.fill,
             cropRatio: this.framing ? this.cropRatio : 0, panX: $panX, panY: $panY,
             tap: () => this.toggleTools() })
             .layoutWeight(1)

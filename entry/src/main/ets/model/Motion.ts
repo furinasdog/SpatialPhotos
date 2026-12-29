@@ -1,6 +1,36 @@
+import { Spring } from './Kinetics.ts';
+
 // Pure camera math shared with the host tests. Sensor time is monotonic, in nanoseconds.
 export class Vec {
   constructor(public x: number = 0, public y: number = 0) {}
+}
+
+// The camera publishes one x/y pair per frame directly to its surfaces. Slider,
+// buttons, route and framing state do not depend on live sensor coordinates.
+export class CameraFrames {
+  private horizontal: number = 0;
+  private vertical: number = 0;
+  private readonly listeners: Set<(x: number, y: number) => void> = new Set();
+
+  get x(): number { return this.horizontal; }
+  get y(): number { return this.vertical; }
+
+  readonly move = (x: number, y: number): void => {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || (this.x === x && this.y === y)) return;
+    this.horizontal = x;
+    this.vertical = y;
+    for (const listener of this.listeners) listener(x, y);
+  };
+
+  attach(listener: (x: number, y: number) => void): void {
+    if (this.listeners.has(listener)) return;
+    this.listeners.add(listener);
+    listener(this.x, this.y);
+  }
+
+  detach(listener: (x: number, y: number) => void): void {
+    this.listeners.delete(listener);
+  }
 }
 
 export class Quaternion {
@@ -72,48 +102,45 @@ export class Tilt {
 }
 
 export class CameraSpring {
-  x: number = 0;
-  y: number = 0;
-  vx: number = 0;
-  vy: number = 0;
+  private horizontal: Spring = new Spring();
+  private vertical: Spring = new Spring();
   tx: number = 0;
   ty: number = 0;
 
+  get x(): number { return limit(this.horizontal.value); }
+  get y(): number { return limit(this.vertical.value); }
+  get vx(): number { return this.horizontal.speed; }
+  get vy(): number { return this.vertical.speed; }
+
   target(x: number, y: number): void {
-    this.tx = limit(x);
-    this.ty = limit(y);
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      this.tx = limit(x);
+      this.ty = limit(y);
+    }
   }
 
   release(vx: number, vy: number): void {
-    this.vx = limit(vx, 7);
-    this.vy = limit(vy, 7);
+    this.horizontal.carry(limit(limit(vx, 7) - this.vx, 7));
+    this.vertical.carry(limit(limit(vy, 7) - this.vy, 7));
   }
 
   snap(): void {
-    this.x = this.tx;
-    this.y = this.ty;
-    this.vx = 0;
-    this.vy = 0;
+    this.horizontal.snap(this.tx);
+    this.vertical.snap(this.ty);
   }
 
   moving(): boolean {
-    return Math.abs(this.tx - this.x) + Math.abs(this.ty - this.y) > 0.0008 ||
-      Math.abs(this.vx) + Math.abs(this.vy) > 0.012;
+    return this.horizontal.moving(this.tx) || this.vertical.moving(this.ty);
   }
 
   step(seconds: number, touching: boolean): void {
-    // Bounded substeps give a consistent underdamped release on 60/90/120 Hz displays.
-    const duration = Math.max(0, Math.min(seconds, 0.05));
-    const steps = Math.max(1, Math.ceil(duration * 180));
-    const dt = duration / steps;
-    const omega = touching ? 48 : 22;
-    const damping = 2 * omega * (touching ? 0.84 : 0.64);
-    for (let i = 0; i < steps; i++) {
-      this.vx += ((this.tx - this.x) * omega * omega - damping * this.vx) * dt;
-      this.vy += ((this.ty - this.y) * omega * omega - damping * this.vy) * dt;
-      this.x = limit(this.x + this.vx * dt);
-      this.y = limit(this.y + this.vy * dt);
-    }
+    // The same analytic response drives the preview and the import card.
+    // Bound only the rendered pose, so the spring can finish at the edge.
+    const dt = Math.min(seconds, 0.05);
+    const response = 2 * Math.PI / (touching ? 54 : 22);
+    const damping = touching ? 0.84 : 0.64;
+    this.horizontal.step(this.tx, dt, response, damping);
+    this.vertical.step(this.ty, dt, response, damping);
     if (!this.moving()) this.snap();
   }
 }

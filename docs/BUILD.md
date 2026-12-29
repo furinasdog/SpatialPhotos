@@ -23,6 +23,16 @@ hvigorw --no-daemon --mode module -p product=default -p module=entry@default -p 
 - 工程仅引用本地原生模块。离线资源包按路径包含 11 个模型权重文件、4 个静态库和许可及校验文件。11 个计算图、头文件和 3 组样片纳入 Git。计算图与模型按字节匹配，请保留仓库的行尾设置。
 - 资源版本与应用构建对应。更新模型时同步检查 `bridge.cpp`、`da3.cpp`、`superres.h`、`repair.h` 等处的字节数、输入输出名称与参数布局，刷新清单后重新构建 HAP。
 
+## 检查安装包
+
+构建后，可以直接在项目根目录验证 HAP。此检查只读取文件，无需手机、调试签名或解压。适用于签名包和未签名包。
+
+```sh
+python tools/verify_assets.py --hap entry/build/default/outputs/default/entry-default-unsigned.hap
+```
+
+校验器对照清单逐一读取安装包里的模型、计算图和样片，核对 7 个许可文件，检查两个架构的原生库、竖屏入口以及陀螺仪和振动权限声明。签名及设备调试授权仍需通过 SDK 的签名工具或设备安装来验证。
+
 ## 自动测试
 
 在仓库根目录执行。Node.js 测试使用 24.x 的 TypeScript 转换支持。原生单元测试使用本机 C++17 工具链，与鸿蒙交叉编译相互独立。
