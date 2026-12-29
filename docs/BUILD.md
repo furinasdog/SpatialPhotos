@@ -39,6 +39,7 @@ python tools/verify_assets.py --hap entry/build/default/outputs/default/entry-de
 
 ```sh
 node --experimental-transform-types --test tests/*.test.mjs
+python -m unittest discover -s tests -p "test_*.py"
 cmake -S tests/native -B build/tests -DCMAKE_BUILD_TYPE=Release
 cmake --build build/tests --config Release
 ctest --test-dir build/tests -C Release --output-on-failure
