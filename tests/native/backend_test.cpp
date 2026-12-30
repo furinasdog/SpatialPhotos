@@ -14,6 +14,12 @@ int main()
         BackendHistory history;
         constexpr auto npu = Accelerator::Npu;
         constexpr auto vk = Accelerator::Vulkan;
+        require(allowsBackend(BackendMode::Auto, npu) && allowsBackend(BackendMode::Auto, vk), "automatic");
+        require(allowsBackend(BackendMode::Npu, npu) && !allowsBackend(BackendMode::Npu, vk), "NPU only");
+        require(!allowsBackend(BackendMode::Vulkan, npu) && allowsBackend(BackendMode::Vulkan, vk), "Vulkan only");
+        require(!allowsBackend(BackendMode::Cpu, npu) && !allowsBackend(BackendMode::Cpu, vk), "CPU only");
+        require(supportsGpuJob(Workload::Transformer, "Mali-G610", 4096, BackendMode::Vulkan), "explicit choice");
+        require(!supportsGpuJob(Workload::Transformer, "Mali-G610", 128, BackendMode::Vulkan), "keep memory guard");
         require(history.describe().empty(), "a detected device is not a completed inference");
         history.reject("DA3 Base", npu, "CANCELLED");
         require(history.allowed("DA3 Base", npu), "cancel must not disable an accelerator");

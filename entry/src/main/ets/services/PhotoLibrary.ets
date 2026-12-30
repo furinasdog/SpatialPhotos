@@ -13,8 +13,15 @@ export class PhotoLibrary {
     this.root = ctx.filesDir + '/spatial-v1';
     this.prefs = preferences.getPreferencesSync(ctx, { name: 'spatial-v1' });
     AppStorage.setOrCreate('alwaysAsk', this.prefs.getSync('alwaysAsk', false) === true);
+    AppStorage.setOrCreate('autoStyle', this.prefs.getSync('autoStyle', true) !== false);
     AppStorage.setOrCreate('limitSize', this.prefs.getSync('limitSize', true) !== false);
     AppStorage.setOrCreate('dots', this.prefs.getSync('dots', false) === true);
+    AppStorage.setOrCreate('extraDepth', this.prefs.getSync('extraDepth', false) === true);
+    const animations = this.prefs.getSync('animations', true) !== false;
+    AppStorage.setOrCreate('animations', animations);
+    AppStorage.setOrCreate('reduceMotion', !animations || AppStorage.get<boolean>('systemReduced') === true);
+    const mode = this.prefs.getSync('backend', 0);
+    AppStorage.setOrCreate('backend', typeof mode === 'number' && [0, 1, 2, 3].includes(mode) ? mode : 0);
   }
 
   async list(): Promise<Photo[]> {
@@ -44,11 +51,16 @@ export class PhotoLibrary {
 
   power(photo: Photo): number {
     const stored = this.prefs.getSync('power.' + photo.id, DEFAULT_POWER);
-    return typeof stored === 'number' ? clamp(stored, 0, 100) : DEFAULT_POWER;
+    return typeof stored === 'number' ? clamp(stored, 0, AppStorage.get<boolean>('extraDepth') ? 200 : 100) : DEFAULT_POWER;
   }
 
-  async option(name: string, value: boolean): Promise<void> {
-    if (name !== 'alwaysAsk' && name !== 'limitSize' && name !== 'dots') return;
+  async option(name: string, value: boolean | number): Promise<void> {
+    if (name === 'backend') {
+      if (typeof value !== 'number' || ![0, 1, 2, 3].includes(value)) return;
+    } else if (typeof value !== 'boolean' || !['autoStyle', 'alwaysAsk', 'limitSize', 'dots', 'extraDepth', 'animations'].includes(name)) return;
+    if (name === 'animations') {
+      AppStorage.setOrCreate('reduceMotion', !value || AppStorage.get<boolean>('systemReduced') === true);
+    }
     AppStorage.setOrCreate(name, value);
     this.prefs.putSync(name, value);
     await this.prefs.flush();
@@ -60,7 +72,7 @@ export class PhotoLibrary {
   }
 
   async setPower(photo: Photo, value: number): Promise<void> {
-    this.prefs.putSync('power.' + photo.id, clamp(value, 0, 100));
+    this.prefs.putSync('power.' + photo.id, clamp(value, 0, AppStorage.get<boolean>('extraDepth') ? 200 : 100));
     await this.prefs.flush();
   }
 

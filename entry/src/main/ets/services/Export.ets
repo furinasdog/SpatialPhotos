@@ -36,6 +36,34 @@ export class Framing {
 
 export enum ExportResult { Cancelled, Saved, Opened, OpenFailed, Shared, Ready, Document }
 
+export async function saveToGallery(ctx: common.UIAbilityContext, path: string, movie: boolean = false): Promise<string> {
+  const gallery = photoAccessHelper.getPhotoAccessHelper(ctx);
+  const spec: photoAccessHelper.PhotoCreationConfig = {
+    title: 'Spatial_' + Date.now(),
+    fileNameExtension: movie ? 'mp4' : 'jpg',
+    photoType: movie ? photoAccessHelper.PhotoType.VIDEO : photoAccessHelper.PhotoType.IMAGE
+  };
+  try {
+    const targets = await gallery.showAssetsCreationDialog([fileUri.getUriFromPath(path)], [spec]);
+    if (targets.length === 0 || !targets[0]) return '';
+    if (!targets[0].startsWith('file://')) throw new Error('SAVE_URI');
+    const target = await fs.open(targets[0], fs.OpenMode.WRITE_ONLY);
+    try {
+      const source = await fs.open(path, fs.OpenMode.READ_ONLY);
+      try {
+        await fs.copyFile(source.fd, target.fd);
+      } finally {
+        await fs.close(source);
+      }
+    } finally {
+      await fs.close(target);
+    }
+    return targets[0];
+  } finally {
+    await gallery.release().catch(() => {});
+  }
+}
+
 export class ExportJob {
   private engine?: SpatialEngine;
   private timer: number = -1;
@@ -55,34 +83,6 @@ export class ExportJob {
     if (this.saving) return;
     this.stopped = true;
     this.engine?.cancelMovie();
-  }
-
-  private async saveFile(path: string, movie: boolean): Promise<string> {
-    const gallery = photoAccessHelper.getPhotoAccessHelper(this.ctx);
-    const spec: photoAccessHelper.PhotoCreationConfig = {
-      title: 'Spatial_' + Date.now(),
-      fileNameExtension: movie ? 'mp4' : 'jpg',
-      photoType: movie ? photoAccessHelper.PhotoType.VIDEO : photoAccessHelper.PhotoType.IMAGE
-    };
-    try {
-      const targets = await gallery.showAssetsCreationDialog([fileUri.getUriFromPath(path)], [spec]);
-      if (targets.length === 0 || !targets[0]) return '';
-      if (!targets[0].startsWith('file://')) throw new Error('SAVE_URI');
-      const target = await fs.open(targets[0], fs.OpenMode.WRITE_ONLY);
-      try {
-        const source = await fs.open(path, fs.OpenMode.READ_ONLY);
-        try {
-          await fs.copyFile(source.fd, target.fd);
-        } finally {
-          await fs.close(source);
-        }
-      } finally {
-        await fs.close(target);
-      }
-      return targets[0];
-    } finally {
-      await gallery.release().catch(() => {});
-    }
   }
 
   private async video(path: string, photo: Photo, power: number, engine: SpatialEngine,
@@ -183,7 +183,7 @@ export class ExportJob {
       }
       this.saving = true;
       this.update(100);
-      const uri = await this.saveFile(path, movie);
+      const uri = await saveToGallery(this.ctx, path, movie);
       if (!uri) return ExportResult.Cancelled;
       if (kind !== ExportType.Wallpaper) return ExportResult.Saved;
       // Since API 9 only a system application may change wallpaper.

@@ -1,5 +1,5 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
-import { hidebug } from '@kit.PerformanceAnalysisKit';
+import { requireBudget } from './Capacity';
 import { image } from '@kit.ImageKit';
 import type { SpatialEngine } from 'libspatial.so';
 import { MAX_AREA, MAX_EDGE, BITMAP_EDGE, BITMAP_AREA, Photo, fromDirectory, validDepthSize, superSize, enhancementBudget } from '../model/Photo';
@@ -18,13 +18,15 @@ class Pending {
   public factor: number;
   public quality: Quality;
   public limited: boolean;
+  public style: string;
 
-  constructor(folder: string, path: string, factor: number, quality: Quality, limited: boolean) {
+  constructor(folder: string, path: string, factor: number, quality: Quality, limited: boolean, style: string = '') {
     this.folder = folder;
     this.path = path;
     this.factor = factor;
     this.quality = quality;
     this.limited = limited;
+    this.style = style;
   }
 }
 
@@ -71,7 +73,7 @@ export class ImportQueue {
     this.items = [];
   }
 
-  private async stage(input: Source, factor: number, quality: Quality, job: ImportJob): Promise<void> {
+  private async stage(input: Source, factor: number, quality: Quality, style: string, job: ImportJob): Promise<void> {
     const token = key();
     const temp = this.library.root + '/.pending_' + token;
     const limited = AppStorage.get<boolean>('limitSize') !== false;
@@ -82,7 +84,7 @@ export class ImportQueue {
       const original = await preserve(this.library.ctx, input, temp);
       job.check();
       await fs.rename(temp, folder);
-      this.items.push(new Pending(folder, folder + original.slice(temp.length), factor, quality, limited));
+      this.items.push(new Pending(folder, folder + original.slice(temp.length), factor, quality, limited, style));
     } catch (error) {
       await fs.rmdir(temp).catch(() => {});
       throw error as Error;
@@ -96,17 +98,7 @@ export class ImportQueue {
     const h = inspection.height;
     const target = superSize(w, h, item.factor, item.limited);
     const bytes = enhancementBudget(w, h, target);
-    let budget = 512 * 1024 * 1024;
-    try {
-      const available = Number(hidebug.getSystemMemInfo().availableMem) * 1024;
-      const rssLimit = Number(hidebug.getAppMemoryLimit().rssLimit) * 1024;
-      const used = Number(hidebug.getAppNativeMemInfo().rss) * 1024;
-      if (available > 0) budget = available * 0.56;
-      if (rssLimit > 0) budget = Math.min(budget, (rssLimit - used) * 0.86);
-    } catch {
-      // Use a conservative memory budget if the device omits memory statistics.
-    }
-    if (bytes > budget) throw new Error('SR_CAPACITY');
+    requireBudget(bytes);
     const source = await openMap(item.path, BITMAP_EDGE, BITMAP_AREA, true);
     let size = '';
     try {
@@ -218,7 +210,8 @@ export class ImportQueue {
         await job.gate();
         job.step(Phase.Staging, i / inputs.length);
         try {
-          await this.stage(inputs[i], plan.factorFor(inputs[i].eligible), plan.quality, job);
+          await this.stage(inputs[i], plan.factorFor(inputs[i].eligible, i), plan.quality,
+            plan.automaticLabel(i), job);
         } catch {
           job.check();
           this.errors++;
@@ -229,9 +222,9 @@ export class ImportQueue {
       for (let i = 0; i < total; ++i) {
         await job.gate();
         const item = this.items[i];
-        job.begin(i, total, item.factor);
+        job.begin(i, total, item.factor, item.style);
         try {
-          if (i > 0 || this.errors > 0) {
+          if (i > 0 || this.errors > 0 || plan.undecided[0] > 0) {
             await job.present(await openMap(item.path, 1480, 1460000, true), false);
           }
           const photo = await this.render(item, job, engine);

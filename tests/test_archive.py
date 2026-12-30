@@ -43,9 +43,14 @@ class ArchiveTest(unittest.TestCase):
         self.write(zipfile.ZIP_STORED)
         self.assertEqual(verify(self.file), self.meta)
 
+    def test_extended_parallax(self):
+        self.meta['parallax'] = 2
+        self.write()
+        self.assertEqual(verify(self.file), self.meta)
+
     def test_malformed_data(self):
         for name, value in [('version', 2), ('version', True), ('positionY', 1.5), ('width', -2),
-                            ('original', '../original.jpg'), ('parallax', float('nan'))]:
+                            ('original', '../original.jpg'), ('parallax', 2.01), ('parallax', float('nan'))]:
             with self.subTest(name=name, value=value):
                 previous = self.meta[name]
                 self.meta[name] = value

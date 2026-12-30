@@ -14,6 +14,10 @@ export interface SpatialPlane {
 export interface SpatialEngine {
   capabilities(): Promise<string>;
   lastInference(): string;
+  setBackend(mode: number): void;
+  classify(bgra: ArrayBuffer, w: number, h: number, resources: resourceManager.ResourceManager): Promise<number>;
+  erase(bgra: ArrayBuffer, w: number, h: number, strokes: ArrayBuffer,
+    resources: resourceManager.ResourceManager): Promise<image.PixelMap>;
   enhance(bgra: ArrayBuffer, w: number, h: number, scale: number, limited: boolean,
     resources: resourceManager.ResourceManager): Promise<image.PixelMap>;
   enhanceProgress(): number;
@@ -26,7 +30,7 @@ export interface SpatialEngine {
     resources: resourceManager.ResourceManager): Promise<ArrayBuffer>;
   repair(bgra: ArrayBuffer, w: number, h: number, depth: ArrayBuffer,
     resources: resourceManager.ResourceManager): Promise<ArrayBuffer>;
-  layers(bgra: ArrayBuffer, w: number, h: number, depth: ArrayBuffer): Promise<SpatialPlane[]>;
+  layers(bgra: ArrayBuffer, w: number, h: number, depth: ArrayBuffer, maximum: number): Promise<SpatialPlane[]>;
   background(bgra: ArrayBuffer, w: number, h: number, depth: ArrayBuffer): Promise<image.PixelMap>;
   still(bgra: ArrayBuffer, w: number, h: number, depth: ArrayBuffer,
     x: number, y: number, power: number, outW: number, outH: number, panX: number, panY: number): Promise<image.PixelMap>;

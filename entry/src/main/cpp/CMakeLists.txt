@@ -16,7 +16,7 @@ if(OHOS_ARCH STREQUAL "arm64-v8a")
         "${NCNN_DIR}/lib/libglslang.a" "${NCNN_DIR}/lib/libSPIRV.a" dl)
 endif()
 
-add_library(spatial SHARED bridge.cpp backends.cpp acceleration.cpp nn_graph.cpp npu_models.cpp superres.cpp depth.cpp da3.cpp repair.cpp scene.cpp surface.cpp movie.cpp)
+add_library(spatial SHARED bridge.cpp backends.cpp acceleration.cpp nn_graph.cpp npu_models.cpp superres.cpp depth.cpp da3.cpp repair.cpp style.cpp scene.cpp surface.cpp movie.cpp)
 target_compile_definitions(spatial PRIVATE SPATIAL_DEVICE=1)
 target_compile_options(spatial PRIVATE -Wall -Wextra -Werror -Wno-unused-command-line-argument -fvisibility=hidden -fopenmp -O2)
 target_link_options(spatial PRIVATE -fopenmp -static-openmp -Wl,--exclude-libs,ALL)

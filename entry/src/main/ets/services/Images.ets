@@ -145,7 +145,7 @@ export async function loadLayers(ctx: common.UIAbilityContext, photo: Photo): Pr
   const depth = await readDepth(ctx, photo);
   const pixels = await pixelsOf(ctx, photo, 1440, 1400000);
   const spatial = (await import('libspatial.so')).default;
-  const result = await spatial.layers(pixels.bgra, pixels.w, pixels.h, depth);
+  const result = await spatial.layers(pixels.bgra, pixels.w, pixels.h, depth, AppStorage.get<boolean>('extraDepth') ? 2 : 1);
   for (const plane of result) {
     plane.left /= pixels.w;
     plane.top /= pixels.h;

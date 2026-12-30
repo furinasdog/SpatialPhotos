@@ -1,5 +1,6 @@
 #include "scene.h"
 #include "repair.h"
+#include "style.h"
 #include "da3.h"
 #include "superres.h"
 #include "backends.h"
@@ -24,7 +25,7 @@ using namespace spatial;
 using Manager = std::unique_ptr<NativeResourceManager, decltype(&OH_ResourceManager_ReleaseNativeResourceManager)>;
 using Map = std::unique_ptr<OH_PixelmapNative, decltype(&OH_PixelmapNative_Release)>;
 
-enum class Task { Probe, Enhance, Estimate, EstimateBase, Repair, Layers, Background, Still, Movie };
+enum class Task { Probe, Style, Enhance, Erase, Estimate, EstimateBase, Repair, Layers, Background, Still, Movie };
 
 struct Layer {
     int left, top, width, height;
@@ -34,6 +35,7 @@ struct Layer {
 };
 
 std::mutex workerGate;
+std::atomic<BackendMode> requestedBackend{BackendMode::Auto};
 std::atomic<int> percent{0};
 std::atomic<bool> cancel{false};
 std::atomic<uint32_t> generation{0};
@@ -57,6 +59,7 @@ void check(bool ok, const char* message)
 
 struct Job {
     Task task;
+    const BackendMode backend = requestedBackend.load();
     napi_async_work work = nullptr;
     napi_deferred deferred = nullptr;
     std::string description;
@@ -66,11 +69,13 @@ struct Job {
     napi_ref pixelOwner = nullptr;
     const uint8_t* bgra = nullptr;
     Depth depth;
+    std::vector<float> strokes;
     Manager resources{nullptr, OH_ResourceManager_ReleaseNativeResourceManager};
     std::vector<Layer> layers;
     Pose pose{};
     Crop crop{};
     Map still{nullptr, OH_PixelmapNative_Release};
+    double probability = 0;
     int scale = 0;
     bool limited = true;
     int fd = -1;
@@ -147,17 +152,38 @@ void run(Job& job)
     }
     // Bound peak memory if a preview is closed while its worker is still generating planes.
     std::lock_guard<std::mutex> guard(workerGate);
+    activeBackend = job.backend;
     // All processing entry points receive the same BGRA area buffer. Keep conversion off the UI
     // thread and keep ncnn, the plane compositor and the AVC encoder consistently RGBA.
     if (job.task == Task::Estimate || job.task == Task::EstimateBase ||
-        job.task == Task::Repair || job.task == Task::Enhance)
+        job.task == Task::Repair || job.task == Task::Enhance || job.task == Task::Erase)
         check(checkpoint(job.owner), "CANCELLED");
     // Copy and swizzle on the worker, not on the touch/animation thread.
     job.input.rgba.assign(job.bgra, job.bgra + size_t(job.input.width) * job.input.height * 4);
-    fromBgra(job.input, job.task == Task::Enhance);
+    fromBgra(job.input, job.task == Task::Enhance || job.task == Task::Erase);
     const int w = job.input.width, h = job.input.height;
     switch (job.task) {
         case Task::Probe: break;
+        case Task::Style: {
+            auto graph = readAsset(job.resources.get(), "model/isacg.param", kStyleGraph);
+            graph.push_back(0);
+            const auto weights = readAsset(job.resources.get(), "model/isacg.bin", kStyleWeights);
+            job.probability = acgProbability(job.input, reinterpret_cast<const char*>(graph.data()),
+                                             weights.data(), weights.size());
+            reportBackend("IsACG v2", "CPU");
+            break;
+        }
+        case Task::Erase: {
+            auto graph = readAsset(job.resources.get(), "model/repair.param", kRepairGraph);
+            graph.push_back(0);
+            const auto weights = readAsset(job.resources.get(), "model/repair.bin", kRepairWeights);
+            check(checkpoint(job.owner), "CANCELLED");
+            inpaintSelection(job.input, job.strokes, reinterpret_cast<const char*>(graph.data()),
+                             weights.data(), weights.size());
+            check(checkpoint(job.owner), "CANCELLED");
+            job.still = makeMap(job.input.rgba, w, h);
+            break;
+        }
         case Task::Enhance: {
             const bool anime = job.scale == 4;
             const std::string base = anime ? "model/sr/anime" : "model/sr/real";
@@ -205,7 +231,7 @@ void run(Job& job)
             split(job.input, job.depth, [&](Plane&& p) {
                 job.layers.push_back({p.left, p.top, p.width, p.height, p.shift, makeMap(p.pixels, p.width, p.height),
                                       std::move(p.mesh)});
-            });
+            }, job.pose.power > 1);
             break;
         case Task::Background: {
             auto plate = background(job.input, job.depth);
@@ -223,7 +249,7 @@ void run(Job& job)
                     single.emplace_back(std::move(p));
                     composite(single, w, h, job.pose, frame.rgba);
                     single.clear();
-                });
+                }, job.pose.power > 1);
             }
             if (job.crop.width != w || job.crop.height != h) {
                 frame = crop(frame, job.crop);
@@ -271,6 +297,9 @@ napi_value resultOf(napi_env env, Job& job)
 {
     napi_value result = nullptr;
     switch (job.task) {
+        case Task::Style:
+            check(napi_create_double(env, job.probability, &result) == napi_ok, "STYLE_RESULT");
+            break;
         case Task::Probe:
             check(napi_create_string_utf8(env, job.description.c_str(), job.description.size(), &result) == napi_ok,
                   "PROBE_RESULT");
@@ -309,6 +338,7 @@ napi_value resultOf(napi_env env, Job& job)
                 check(napi_set_element(env, result, i, item) == napi_ok, "LAYER_STORE");
             }
             break;
+        case Task::Erase:
         case Task::Enhance:
         case Task::Background:
         case Task::Still:
@@ -389,8 +419,9 @@ napi_value schedule(napi_env env, napi_callback_info info)
         auto job = std::make_unique<Job>(Kind);
         auto arg = [&](size_t index) { return numeric(env, args[index]); };
         const int w = int(arg(1)), h = int(arg(2));
-        constexpr int limit = Kind == Task::Enhance ? kBitmapEdge : kMaxEdge;
-        constexpr int area = Kind == Task::Enhance ? kBitmapArea : kMaxPixels;
+        constexpr bool fullSize = Kind == Task::Enhance || Kind == Task::Erase;
+        constexpr int limit = fullSize ? kBitmapEdge : kMaxEdge;
+        constexpr int area = fullSize ? kBitmapArea : kMaxPixels;
         check(w >= 2 && h >= 2 && w <= limit && h <= limit && w * h <= area, "DIMENSIONS");
         if constexpr (Kind == Task::Enhance) {
             job->scale = int(arg(3));
@@ -406,15 +437,21 @@ napi_value schedule(napi_env env, napi_callback_info info)
         job->input.width = w;
         job->input.height = h;
         job->bgra = static_cast<const uint8_t*>(raw);
-        if constexpr (Kind == Task::Enhance || Kind == Task::Estimate || Kind == Task::EstimateBase || Kind == Task::Repair) {
+        if constexpr (fullSize || Kind == Task::Style || Kind == Task::Estimate || Kind == Task::EstimateBase || Kind == Task::Repair) {
             job->resources.reset(OH_ResourceManager_InitNativeResourceManager(env, args[Count - 1]));
             check(job->resources != nullptr, "MODEL_RESOURCES");
         }
         if constexpr (Kind == Task::EstimateBase) depthStep.store(0);
-        if constexpr (Kind != Task::Estimate && Kind != Task::EstimateBase && Kind != Task::Enhance) {
+        if constexpr (Kind == Task::Erase) {
+            check(napi_get_arraybuffer_info(env, args[3], &raw, &length) == napi_ok && raw && length &&
+                  length % (sizeof(float) * 5) == 0 && length <= kMaxBrushFloats * sizeof(float), "MASK_SIZE");
+            job->strokes.resize(length / sizeof(float));
+            std::memcpy(job->strokes.data(), raw, length);
+        } else if constexpr (Kind != Task::Style && Kind != Task::Estimate && Kind != Task::EstimateBase && Kind != Task::Enhance) {
             job->depth = bytes(env, args[3], kDepthBytes, kRepairBytes);
             check(validDepth(job->depth), "DEPTH_SIZE");
         }
+        if constexpr (Kind == Task::Layers) job->pose.power = float(arg(4));
         if constexpr (Kind == Task::Still) {
             job->pose = {float(arg(4)), float(arg(5)), float(arg(6))};
             job->crop = {int(arg(7)), int(arg(8)), float(arg(9)), float(arg(10))};
@@ -500,6 +537,21 @@ napi_value capabilities(napi_env env, napi_callback_info)
     }
 }
 
+napi_value setBackend(napi_env env, napi_callback_info info)
+{
+    napi_value arg = nullptr, result = nullptr;
+    size_t n = 1;
+    int mode = -1;
+    if (napi_get_cb_info(env, info, &n, &arg, nullptr, nullptr) != napi_ok || n != 1 ||
+        napi_get_value_int32(env, arg, &mode) != napi_ok || mode < 0 || mode > 3) {
+        napi_throw_range_error(env, nullptr, "BACKEND_MODE");
+        return nullptr;
+    }
+    requestedBackend.store(static_cast<BackendMode>(mode));
+    napi_get_undefined(env, &result);
+    return result;
+}
+
 napi_value lastInference(napi_env env, napi_callback_info)
 {
     const std::string label = lastBackends();
@@ -511,8 +563,11 @@ napi_value lastInference(napi_env env, napi_callback_info)
 napi_value init(napi_env env, napi_value exports)
 {
     const napi_property_descriptor props[] = {
+        {"setBackend", nullptr, setBackend, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"lastInference", nullptr, lastInference, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"capabilities", nullptr, capabilities, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"classify", nullptr, schedule<Task::Style, 4>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"erase", nullptr, schedule<Task::Erase, 5>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"enhance", nullptr, schedule<Task::Enhance, 6>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"enhanceProgress", nullptr, enhanceProgress, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"pauseImport", nullptr, pauseImport, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -521,7 +576,7 @@ napi_value init(napi_env env, napi_value exports)
         {"modelProgress", nullptr, modelProgress, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cancelImport", nullptr, cancelImport, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"repair", nullptr, schedule<Task::Repair, 5>, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"layers", nullptr, schedule<Task::Layers, 4>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"layers", nullptr, schedule<Task::Layers, 5>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"background", nullptr, schedule<Task::Background, 4>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"still", nullptr, schedule<Task::Still, 11>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"movie", nullptr, schedule<Task::Movie, 6>, nullptr, nullptr, nullptr, napi_default, nullptr},

@@ -3,7 +3,48 @@ export enum Phase {
   Writing, Thumbnail, Reveal, Commit, Done
 }
 
+export function styleFactor(acg: number): number {
+  if (!Number.isFinite(acg) || acg < 0 || acg > 1) return 0;
+  if (acg >= 0.85) return 4;
+  return acg <= 0.15 ? 2 : 0;
+}
+
+export function styleFeedback(acg: number): string {
+  if (!Number.isFinite(acg) || acg < 0 || acg > 1) return '识别失败，请手动选择';
+  const confidence = Math.floor(Math.max(acg, 1 - acg) * 100);
+  if (!styleFactor(acg)) return '置信度 ' + confidence + '%，请手动选择';
+  return '自动识别为' + (acg >= 0.85 ? '二次元' : '非二次元') + ' · ' + confidence + '%';
+}
+
 export class ImportPlan {
+  private scores: number[] = [];
+  undecided: number[] = [];
+  anime: number = 0;
+  real: number = 0;
+
+  record(index: number, score: number): void {
+    this.scores[index] = score;
+    const factor = styleFactor(score);
+    if (factor === 4) this.anime++;
+    else if (factor === 2) this.real++;
+    else this.undecided.push(index);
+  }
+
+  feedback(index: number): string {
+    return this.scores[index] === undefined ? '' : styleFeedback(this.scores[index]);
+  }
+
+  automaticLabel(index: number): string {
+    return styleFactor(this.scores[index]) ? this.feedback(index) : '';
+  }
+
+  finishScan(): Phase {
+    if (this.phase !== Phase.Style || this.anime + this.real + this.undecided.length !== this.eligible)
+      throw new Error('INCOMPLETE_SCAN');
+    if (!this.undecided.length) this.phase = Phase.Staging;
+    return this.phase;
+  }
+
   phase: Phase = Phase.Choose;
   quality: number = 0;
   factor: number = 1;
@@ -29,14 +70,20 @@ export class ImportPlan {
   }
 
   back(): boolean {
-    if (this.phase === Phase.Style) this.phase = Phase.UpscaleChoice;
+    if (this.phase === Phase.Style) {
+      this.scores = [];
+      this.undecided = [];
+      this.anime = 0;
+      this.real = 0;
+      this.phase = Phase.UpscaleChoice;
+    }
     else if (this.phase === Phase.UpscaleChoice) this.phase = Phase.Choose;
     else return false;
     return true;
   }
 
-  factorFor(eligible: boolean): number {
-    return eligible ? this.factor : 1;
+  factorFor(eligible: boolean, index: number = -1): number {
+    return eligible ? (styleFactor(this.scores[index]) || this.factor) : 1;
   }
 }
 

@@ -34,8 +34,10 @@ export struct Preview {
   remove: (photo: Photo) => void = () => {};
   reprocess: (photo: Photo) => void = () => {};
   savePower: (photo: Photo, value: number) => void = () => {};
-  @StorageProp('reduceMotion') @Watch('reductionChanged') reduced: boolean = false;
+  @StorageProp('reduceMotion') reduced: boolean = false;
+  @StorageProp('systemReduced') @Watch('reductionChanged') systemReduced: boolean = false;
   @StorageProp('foreground') @Watch('listenIfNeeded') foreground: boolean = true;
+  @StorageProp('extraDepth') extraDepth: boolean = false;
   @State power: number = 65;
   @State private layers: SpatialPlane[] = [];
   private readonly camera: CameraFrames = new CameraFrames();
@@ -71,8 +73,8 @@ export struct Preview {
       }).catch(() => {});
     }
     if (this.power > 0) this.lastStrength = this.power;
-    this.sensorOn = !this.reduced && this.power > 0;
-    this.driver.reduced = this.reduced;
+    this.sensorOn = !this.systemReduced && this.power > 0;
+    this.driver.reduced = this.systemReduced;
     this.back.handle = () => this.handleBack();
     this.load();
   }
@@ -111,8 +113,8 @@ export struct Preview {
   }
 
   private reductionChanged(): void {
-    this.driver.reduced = this.reduced;
-    if (this.reduced) {
+    this.driver.reduced = this.systemReduced;
+    if (this.driver.reduced) {
       this.sensorOn = false;
       this.driver.center();
     }
@@ -362,7 +364,7 @@ export struct Preview {
       }.width('100%')
       Row() {
         Text('视差').fontSize(14).fontColor($r('app.color.muted'))
-        Slider({ min: 0, max: 100, step: 1, value: this.power, style: SliderStyle.InSet })
+        Slider({ min: 0, max: this.extraDepth ? 200 : 100, step: 1, value: this.power, style: SliderStyle.InSet })
           .layoutWeight(1).height(42).blockColor($r('app.color.primary'))
           .selectedColor($r('app.color.primary')).trackColor($r('app.color.surface'))
           .enabled(!this.original).accessibilityText('视差强度')
@@ -373,7 +375,7 @@ export struct Preview {
             if (changed) this.listenIfNeeded();
             if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) this.savePower(this.photo, this.power);
           })
-        Text(this.power + '%').fontSize(14).fontColor($r('app.color.muted')).width(44).textAlign(TextAlign.End)
+        Text(this.power + '%').fontSize(14).fontColor($r('app.color.muted')).width(53).textAlign(TextAlign.End)
       }
       .width('100%').padding({ left: 8, right: 8 }).opacity(this.original ? 0.45 : 1)
       Row({ space: 10 }) {

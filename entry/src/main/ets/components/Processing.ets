@@ -50,6 +50,8 @@ export struct Processing {
   @Prop factor: number = 1;
   @Prop resolution: string = '';
   @Prop reprocess: boolean = false;
+  @Prop scanning: boolean = false;
+  @Prop styleMessage: string = '';
   @Prop estimated: boolean = false;
   @Require frames: FrameSink;
   resume: () => void = () => {};
@@ -224,6 +226,7 @@ export struct Processing {
   }
 
   private title(): string {
+    if (this.scanning) return '识别图片风格';
     if (this.phase === Phase.UpscaleChoice) return '提升分辨率';
     if (this.phase === Phase.Style) return '选择图片风格';
     if (!this.isWorking()) return this.count > 1 ? '批量生成' : '生成空间照片';
@@ -241,12 +244,14 @@ export struct Processing {
       if (this.alwaysAsk) return this.count > 1 ? '整批照片统一选择是否超分' : '是否在生成景深前提升分辨率';
       return this.count > 1 ? '仅提升短边不足屏宽的 ' + this.eligible + ' 张' : '照片短边小于屏幕宽度';
     }
+    if (this.phase === Phase.Style && this.styleMessage) return this.styleMessage;
     if (this.phase === Phase.Style) return this.limitSize ? '先超分，再生成景深 · 长边最多 4096 像素' : '使用原生倍率，超出设备能力的照片将跳过';
     if (this.count > 1) return '左右滑动一次，应用到整批照片';
     return this.reprocess ? '左右滑动照片，另存为新版本' : '左右滑动照片，选择生成方式';
   }
 
   private progressLabel(): string {
+    if (this.scanning) return Math.floor(this.progress) + '%';
     if (this.phase === Phase.Enhanced) return this.resolution;
     if (this.phase === Phase.Done) return '100%';
     return (this.estimated ? '约 ' : '') + Math.floor(this.progress) + '%';
@@ -348,7 +353,7 @@ export struct Processing {
                 (this.isFast() ? $r('sys.symbol.bolt_1') : $r('sys.symbol.wand_and_stars')))
                 .fontSize(19).fontColor([this.accent()])
                 .rotate({ angle: this.phase * 6 - 18 }).animation(spring(this.reduced, 0.4, 0.55))
-              Text(this.stages[this.phase]).fontSize(17).fontWeight(FontWeight.Medium)
+              Text(this.scanning ? '正在识别风格' : this.stages[this.phase]).fontSize(17).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.ink')).maxLines(1)
               Text(this.progressLabel()).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.accent())
             }
@@ -357,7 +362,7 @@ export struct Processing {
               .backgroundColor($r('app.color.surface'))
               .style({ strokeWidth: 4, enableSmoothEffect: !this.reduced })
               .animation(ease(this.reduced, 350))
-            Text('可短时切到后台，请勿退出应用')
+            Text(this.scanning ? 'IsACG v2 · 本机识别，请勿退出应用' : '可短时切到后台，请勿退出应用')
               .fontSize(12).fontColor($r('app.color.muted')).margin({ top: 2 })
               .opacity(this.phase === Phase.Done ? 0 : 1)
             Action({ label: this.count > 1 ? '停止处理' : '取消', textOnly: true, tone: Tone.Plain, span: 108,
@@ -388,6 +393,9 @@ export struct Processing {
           }
         }
         .width('100%').height(56).padding({ left: 10, right: 16 }).opacity(this.opposite())
+        if (this.styleMessage && this.phase >= Phase.Reading && this.phase <= Phase.Enhanced) {
+          Text(this.styleMessage).fontSize(14).fontColor($r('app.color.primary')).maxLines(1)
+        }
         this.stage()
         this.footer()
       }

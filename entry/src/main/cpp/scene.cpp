@@ -358,12 +358,12 @@ Pixel sample(const uint8_t* rgba, int w, int h, float x, float y);
 // Estimate a common background behind discontinuities. All depth planes share it, so
 // small errors in a silhouette cannot extrude one fringe pixel over a large area.
 std::vector<Pixel> backfill(const Image& image, const std::vector<uint16_t>& field, std::vector<int>& queue,
-                            const Depth* extra = nullptr)
+                            const Depth* extra = nullptr, float reachFactor = 1.6f)
 {
     const int w = image.width, h = image.height;
     const int jump = 3 * kUnit;
     const int radius = std::max(2, (std::min(w, h) + 128) / 256);
-    const int reach = static_cast<int>(std::ceil(std::min(w, h) * kTravel * 1.6f)) + 3;
+    const int reach = static_cast<int>(std::ceil(std::min(w, h) * kTravel * reachFactor)) + 3;
     std::vector<Pixel> plate(w * h);
     std::vector<uint16_t> back(w * h);
     for (int y = 0; y < h; ++y) {
@@ -459,12 +459,12 @@ std::vector<Pixel> backfill(const Image& image, const std::vector<uint16_t>& fie
 // Never propagate foreground pixels into visible background. The extra border is
 // limited by the actual relative travel of the two planes plus a sampling margin.
 void extend(std::vector<Pixel>& pixels, const std::vector<uint16_t>& field, int w, int h,
-            int level, Bounds& box, std::vector<int>& queue, const std::vector<Pixel>& plate)
+            int level, Bounds& box, std::vector<int>& queue, const std::vector<Pixel>& plate, float reachFactor)
 {
     const int origin = level * kUnit;
     const int threshold = origin + kUnit;
     const float step = std::min(w, h) * kTravel / ((kLevels - 1) * kUnit);
-    const int maxRadius = static_cast<int>(std::ceil(kUnit * (kLevels - 1 - level) * step * 1.6f)) + 3;
+    const int maxRadius = static_cast<int>(std::ceil(kUnit * (kLevels - 1 - level) * step * reachFactor)) + 3;
     queue.clear();
     for (int y = box.top; y <= box.bottom; ++y) {
         for (int x = box.left; x <= box.right; ++x) {
@@ -486,7 +486,7 @@ void extend(std::vector<Pixel>& pixels, const std::vector<uint16_t>& field, int 
             const int x = at % w, y = at / w;
             const auto spread = [&](int next, int nx, int ny) {
                 if (pixels[next][3] || field[next] < threshold ||
-                    r > (field[next] - origin) * step * 1.6f + 3.0f) {
+                    r > (field[next] - origin) * step * reachFactor + 3.0f) {
                     return;
                 }
                 pixels[next] = plate[next][3] ? plate[next] : pixels[at];
@@ -558,7 +558,7 @@ Image background(const Image& image, const Depth& depth)
     return result;
 }
 
-void split(const Image& image, const Depth& depth, const PlaneSink& emit)
+void split(const Image& image, const Depth& depth, const PlaneSink& emit, bool extended)
 {
     image.validate();
     if (!validDepth(depth)) {
@@ -574,7 +574,9 @@ void split(const Image& image, const Depth& depth, const PlaneSink& emit)
     const auto field = upsample(image, depth);
     std::vector<Pixel> scratch(w * h);
     std::vector<int> queue;
-    const auto plate = backfill(image, field, queue, &depth);
+    // Cover a diagonal sweep at twice the maximum displacement when enabled.
+    const float reachFactor = extended ? 3.6f : 1.6f;
+    const auto plate = backfill(image, field, queue, &depth, reachFactor);
     for (int layer = 0; layer < kLevels; ++layer) {
         std::fill(scratch.begin(), scratch.end(), Pixel{});
         Bounds box{ w, h };
@@ -591,7 +593,7 @@ void split(const Image& image, const Depth& depth, const PlaneSink& emit)
             }
         }
         if (layer + 1 < kLevels && box.right >= 0) {
-            extend(scratch, field, w, h, layer, box, queue, plate);
+            extend(scratch, field, w, h, layer, box, queue, plate, reachFactor);
         }
         if (layer == 0) {
             // A full backplate also protects against cracks at very thin silhouettes.
@@ -626,7 +628,7 @@ void composite(const std::vector<Plane>& planes, int width, int height, Pose pos
         throw std::invalid_argument("FRAME_INPUT");
     }
     rgba.resize(width * height * 4);
-    const float power = std::clamp(pose.power, 0.0f, 1.0f);
+    const float power = std::clamp(pose.power, 0.0f, 2.0f);
     const float invZoom = 1.0f / (1 + kOverscan * power);
     const float cx = (width - 1) * 0.5f, cy = (height - 1) * 0.5f;
     const float sx = std::clamp(pose.x, -1.0f, 1.0f) * std::min(width, height) * power;

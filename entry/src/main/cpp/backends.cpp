@@ -6,6 +6,7 @@
 #include <hilog/log.h>
 
 namespace spatial {
+thread_local BackendMode activeBackend = BackendMode::Auto;
 namespace {
 BackendHistory history;
 
@@ -76,12 +77,12 @@ std::string lastBackends()
 
 bool backendAllowed(const char* model, Accelerator engine)
 {
-    return history.allowed(model, engine);
+    return allowsBackend(activeBackend, engine) && history.allowed(model, engine);
 }
 
 bool npuReady(const char* model)
 {
-    return devices().npu && backendAllowed(model, Accelerator::Npu);
+    return backendAllowed(model, Accelerator::Npu) && devices().npu;
 }
 
 void rejectBackend(const char* model, Accelerator engine, const char* reason)

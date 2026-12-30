@@ -163,7 +163,7 @@ void encodeMovie(int fd, const Image& input, const Depth& depth, float power, co
     const int w = input.width, h = input.height;
     require(fd >= 0 && w % 2 == 0 && h % 2 == 0 && w <= 1280 && h <= 1280, "VIDEO_DIMENSIONS");
     std::vector<Plane> layers;
-    split(input, depth, [&](Plane&& p) { layers.push_back(std::move(p)); });
+    split(input, depth, [&](Plane&& p) { layers.push_back(std::move(p)); }, power > 1);
     std::vector<uint8_t> rgba;
     Encoder encoder;
     encoder.open(fd, w, h);

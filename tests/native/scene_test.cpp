@@ -60,6 +60,13 @@ int main()
         lastEdge = edge;
         for (int p = 3; p < w * h * 4; p += 4) check(frame[p] == 255, "uncovered pixel");
     }
+    std::vector<Plane> extended;
+    split(image, depth, [&](Plane&& p) { extended.push_back(std::move(p)); }, true);
+    composite(extended, w, h, {1, -1, 2}, frame);
+    int edge = 0;
+    while (edge < w && frame[(w * (h / 2) + edge) * 4] < 120) ++edge;
+    check(edge > lastEdge + 7 && edge < lastEdge + 18, "extended travel");
+    for (int p = 3; p < w * h * 4; p += 4) check(frame[p] == 255, "200% uncovered pixel");
     const auto left = crop(image, {90, 180, 0, 0.5f});
     const auto right = crop(image, {90, 180, 1, 0.5f});
     check(left.rgba[0] == 12 && right.rgba[0] == 238, "crop extremes");

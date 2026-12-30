@@ -4,6 +4,10 @@
 
 namespace spatial {
 
+constexpr size_t kMaxBrushFloats = 16384 * 5;
+void inpaintSelection(Image& image, const std::vector<float>& segments,
+                      const char* graph, const uint8_t* weights, size_t bytes);
+
 constexpr int kRepairSize = 384;
 constexpr int kRepairOffset = kDepthBytes + 8;
 constexpr int kRepairBytes = kRepairOffset + 4 * kRepairSize * kRepairSize;

@@ -10,14 +10,23 @@ namespace spatial {
 
 enum class Workload { Transformer, Inpaint, Upscale };
 enum class Accelerator { Npu, Vulkan };
+enum class BackendMode { Auto, Npu, Vulkan, Cpu };
+
+inline bool allowsBackend(BackendMode mode, Accelerator engine)
+{
+    return mode == BackendMode::Auto ||
+           (mode == BackendMode::Npu && engine == Accelerator::Npu) ||
+           (mode == BackendMode::Vulkan && engine == Accelerator::Vulkan);
+}
 
 // Conservative working set plus room for the display compositor. ncnn reports
 // the available heap in MiB. The driver can change this budget between jobs.
-inline bool supportsGpuJob(Workload kind, const std::string& gpu, uint32_t budget)
+inline bool supportsGpuJob(Workload kind, const std::string& gpu, uint32_t budget, BackendMode mode = BackendMode::Auto)
 {
     // On the G610 a 518-square transformer monopolized the graphics queue
     // for over two minutes. Keep the compositor responsive on this family.
-    if (gpu.find("Mali-G610") != std::string::npos) return false;
+    if (!allowsBackend(mode, Accelerator::Vulkan)) return false;
+    if (mode == BackendMode::Auto && gpu.find("Mali-G610") != std::string::npos) return false;
     switch (kind) {
         case Workload::Transformer: return budget >= 384;
         case Workload::Inpaint: return budget >= 256;

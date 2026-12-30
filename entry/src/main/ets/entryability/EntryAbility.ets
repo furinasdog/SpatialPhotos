@@ -8,7 +8,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 
 export default class EntryAbility extends UIAbility {
   private readonly reductionChanged = (reduced: boolean): void => {
-    AppStorage.setOrCreate('reduceMotion', reduced);
+    AppStorage.setOrCreate('systemReduced', reduced);
+    AppStorage.setOrCreate('reduceMotion', reduced || AppStorage.get<boolean>('animations') === false);
   };
 
   onCreate(): void {

@@ -16,9 +16,10 @@ export class ImportMetrics {
   public factor: number;
   public estimate: boolean;
   public resolution: string;
+  public style: string;
 
   constructor(phase: Phase, percent: number, index: number, count: number,
-    factor: number, estimate: boolean, resolution: string) {
+    factor: number, estimate: boolean, resolution: string, style: string) {
     this.phase = phase;
     this.percent = percent;
     this.index = index;
@@ -26,6 +27,7 @@ export class ImportMetrics {
     this.factor = factor;
     this.estimate = estimate;
     this.resolution = resolution;
+    this.style = style;
   }
 }
 
@@ -91,6 +93,7 @@ export class ImportJob {
   private index: number = 0;
   private factor: number = 1;
   private resolution: string = '';
+  private style: string = '';
   private engine?: SpatialEngine;
   private paused: boolean = false;
   private resume?: () => void;
@@ -111,6 +114,7 @@ export class ImportJob {
     processingScope.attach(this);
     const spatial = (await import('libspatial.so')).default;
     this.check();
+    spatial.setBackend(AppStorage.get<number>('backend') ?? 0);
     this.engine = spatial;
     spatial.pauseImport(this.paused);
     return spatial;
@@ -155,7 +159,8 @@ export class ImportJob {
     this.check();
   }
 
-  begin(index: number, count: number, factor: number): void {
+  begin(index: number, count: number, factor: number, style: string): void {
+    this.style = style;
     this.index = index;
     this.count = count;
     this.factor = factor;
@@ -169,7 +174,7 @@ export class ImportJob {
     const part = phase === Phase.Staging ? 100 * fraction : photoProgress(phase, this.factor, fraction);
     this.amount = Math.max(this.amount, totalProgress(phase, this.index, this.count, part));
     this.report(new ImportMetrics(phase, this.amount, this.index + 1, this.count,
-      this.factor, estimate, this.resolution));
+      this.factor, estimate, this.resolution, this.style));
   }
 
   async monitor<T>(phase: Phase, action: () => Promise<T>, typical: number = 0): Promise<T> {

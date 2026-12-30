@@ -3,7 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { Action, Tone, reveal, spring } from './Actions';
 
 const LICENSES: string[] = [
-  'GPL-3.0-or-later', 'Apache-2.0', 'CC-BY-SA-4.0', 'ncnn', 'glslang', 'Real-ESRGAN', 'Real-ESRGAN-ncnn-vulkan'
+  'GPL-3.0-or-later', 'Apache-2.0', 'CC-BY-SA-4.0', 'ncnn', 'glslang', 'Real-ESRGAN', 'Real-ESRGAN-ncnn-vulkan', 'IsACG'
 ];
 
 @Component
@@ -80,7 +80,7 @@ export struct About {
           this.section('示例照片', '水下仰望 · michin_acuarium，jarsoca99\n山间湖光 · Derwentwater，mendhak\n两图来自 Ubuntu 壁纸，已缩放并生成景深，沿用 CC BY-SA 4.0。\nhttps://creativecommons.org/licenses/by-sa/4.0/\n\n悉尼港湾 · Depth Anything 3，SOH/000.png，已缩放并生成景深，Apache-2.0。')
           Action({ label: '恢复示例照片', textOnly: true, tone: Tone.Secondary, span: 148, action: this.restore })
           this.section('源代码', 'SpatialPhotos 自研代码采用 GNU GPL 第 3 版或更新版本。\nhttps://github.com/furinasdog/SpatialPhotos')
-          this.section('开源组件', '快速 · Depth Anything V2 Small · Apache-2.0\n模型转换 · FeiGeChuanShu\n高精 · Depth Anything 3 Base · Apache-2.0\nLaMa-Dilated · Apache-2.0\nONNX 导出 · baby2008\n超分 · Real-ESRGAN · BSD 3-Clause\nReal-ESRGAN-ncnn-vulkan · MIT\nncnn · Tencent，BSD 3-Clause\nglslang · Khronos Group 等')
+          this.section('开源组件', '快速 · Depth Anything V2 Small · Apache-2.0\n模型转换 · FeiGeChuanShu\n高精 · Depth Anything 3 Base · Apache-2.0\nLaMa-Dilated · Apache-2.0\nONNX 导出 · baby2008\n风格识别 · IsACG v2 · MoYan · MIT\n超分 · Real-ESRGAN · BSD 3-Clause\nReal-ESRGAN-ncnn-vulkan · MIT\nncnn · Tencent，BSD 3-Clause\nglslang · Khronos Group 等')
           Action({ label: this.showLicenses ? '收起许可' : '查看许可', textOnly: true, tone: Tone.Secondary,
             span: 124, action: () => {
               this.showLicenses = !this.showLicenses;

@@ -84,7 +84,7 @@ python tools/verify_photo.py sample.spatialphoto
 
 ## 视差
 
-`parallax` 取 0 到 1，`positionX` 与 `positionY` 为导出时的相机偏移，各取 −1 到 1。近似重建时将景深值除以 255 得到 `d`，画面短边为 `s`，相机偏移为 `x, y`。
+`parallax` 默认取 0 到 1，打开「增加景深」时上限为 2。`positionX` 与 `positionY` 为导出时的相机偏移，各取 −1 到 1。近似重建时将景深值除以 255 得到 `d`，画面短边为 `s`，相机偏移为 `x, y`。
 
 ```text
 travel = (d - focalPlane) * horizontalTravel * s * parallax

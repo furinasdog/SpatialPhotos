@@ -123,6 +123,7 @@ export struct PhotoWall {
   resume: () => void = () => {};
   discard: () => void = () => {};
   density: () => void = () => {};
+  tools: () => void = () => {};
   settings: () => void = () => {};
   retry: () => void = () => {};
   private readonly rows: Rows = new Rows();
@@ -149,6 +150,7 @@ export struct PhotoWall {
       Row({ space: 4 }) {
         Text('空间照片').fontSize(28).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.ink')).layoutWeight(1).maxLines(1).minFontSize(21).maxFontSize(28)
+        Action({ icon: $r('sys.symbol.wand_and_stars'), hint: '小工具箱', action: this.tools })
         Action({ icon: this.compact ? $r('sys.symbol.rectangle_grid_2x1') : $r('sys.symbol.square_grid_2x2'),
           angle: this.compact ? 90 : 0, hint: this.compact ? '大图排列' : '紧凑排列', action: this.density })
         Action({ icon: $r('sys.symbol.gearshape'), hint: '设置', action: this.settings })

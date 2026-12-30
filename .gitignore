@@ -38,3 +38,5 @@
 *.app
 .DS_Store
 __pycache__/
+# Compact, MIT-licensed classifier ships with the source tree.
+!/entry/src/main/resources/rawfile/model/isacg.bin

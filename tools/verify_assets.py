@@ -15,13 +15,15 @@ PERMISSIONS = {'ohos.permission.GYROSCOPE', 'ohos.permission.VIBRATE'}
 
 def read_hashes() -> dict[str, str]:
     expected = {}
-    for line in (ROOT / 'assets.sha256').read_text(encoding='ascii').splitlines():
+    lines = (ROOT / 'assets.sha256').read_text(encoding='ascii').splitlines()
+    lines += (ROOT / 'classifier.sha256').read_text(encoding='ascii').splitlines()
+    for line in lines:
         digest, name = line.split('  ', 1)
         if name in expected or not name.startswith(MAIN) or len(digest) != 64:
             raise ValueError(f'Invalid entry in assets.sha256: {name}')
         expected[name] = digest
-    if len(expected) != 35:
-        raise ValueError('Expected 35 assets for offline pack v1')
+    if len(expected) != 37:
+        raise ValueError('Expected 35 offline pack assets and two bundled classifier files')
     return expected
 
 
@@ -44,12 +46,12 @@ def verify_hap(path: Path, expected: dict[str, str]) -> None:
     """Inspect build output without extracting it or requiring a signing key."""
     files = {name.removeprefix(MAIN): digest for name, digest in expected.items()
              if name.startswith(MAIN + RAW)}
-    if len(files) != 31:
-        raise ValueError('Expected 31 models, graphs and sample files')
+    if len(files) != 33:
+        raise ValueError('Expected 33 models, graphs and sample files')
     for license_file in (ROOT / MAIN / RAW / 'licenses').glob('*.txt'):
         files[RAW + 'licenses/' + license_file.name] = hashlib.sha256(license_file.read_bytes()).hexdigest()
-    if len(files) != 38:
-        raise ValueError('Expected seven license files')
+    if len(files) != 41:
+        raise ValueError('Expected eight license files')
     with ZipFile(path) as hap:
         if len(hap.namelist()) != len(set(hap.namelist())):
             raise ValueError('Duplicate HAP entry')

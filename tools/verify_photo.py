@@ -45,7 +45,7 @@ def check_manifest(meta: dict) -> set[str]:
     for field in ('positionX', 'positionY', 'parallax', 'horizontalTravel', 'verticalRatio', 'focalPlane', 'overscan'):
         value = meta[field]
         lower = -1 if field.startswith('position') else 0
-        require(type(value) in (int, float) and lower <= value <= 1 and math.isfinite(value), field)
+        require(type(value) in (int, float) and lower <= value <= (2 if field == 'parallax' else 1) and math.isfinite(value), field)
     names = {'manifest.json', meta['original'], 'photo.jpg', 'depth.bin', 'background.jpg', 'preview.mp4'}
     repair = (meta['repair'], meta['repairEncoding'], meta['repairModel'])
     if repair != ('', '', ''):

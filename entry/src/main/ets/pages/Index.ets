@@ -8,15 +8,18 @@ import { Source, selectPhotos, inspect } from '../services/Sources';
 import { Phase, ImportPlan } from '../model/ImportPlan';
 import { FrameSink, ImportJob, ImportMetrics } from '../services/ImportJob';
 import { ImportQueue } from '../services/ImportQueue';
+import { classify } from '../services/Style';
+import { openPhoto } from '../services/Images';
 import { PhotoMenu } from '../components/PhotoMenu';
 import { PhotoWall } from '../components/PhotoWall';
 import { Processing } from '../components/Processing';
+import { ToolBack, Toolbox } from '../components/Toolbox';
 import { Settings } from '../components/Settings';
 import { About } from '../components/About';
 import { Preview, PreviewBack } from '../components/Preview';
 import { spring, ease } from '../components/Actions';
 
-enum Page { Wall, Processing, Preview, Settings, About }
+enum Page { Wall, Processing, Preview, Tools, Settings, About }
 
 @Entry
 @Component
@@ -43,6 +46,9 @@ struct Index {
   private inputs: Source[] = [];
   private plan: ImportPlan = new ImportPlan(0, 0);
   private frames: FrameSink = new FrameSink();
+  @State private scanning: boolean = false;
+  @State private styleMessage: string = '';
+  private scanVersion: number = 0;
   private resuming: boolean = false;
   private badInputs: number = 0;
   private original?: Photo;
@@ -53,6 +59,7 @@ struct Index {
   @State private menuPhoto?: Photo = undefined;
   private action: PhotoAction = PhotoAction.Open;
   private wallProcess: boolean = false;
+  private readonly toolBack: ToolBack = new ToolBack();
   private readonly previewBack: PreviewBack = new PreviewBack();
   private live: boolean = false;
   private freshTimer: number = -1;
@@ -75,6 +82,7 @@ struct Index {
     }
     if (this.page === Page.Wall) return false;
     if (this.page === Page.Processing) this.cancel();
+    else if (this.page === Page.Tools) this.toolBack.handle();
     else if (this.page === Page.About) this.route(Page.Settings);
     else if (this.page !== Page.Preview || !this.previewBack.handle()) this.route(Page.Wall);
     return true;
@@ -134,6 +142,12 @@ struct Index {
       return;
     }
     if (!this.job && !this.resuming && this.plan.back()) {
+      ++this.scanVersion;
+      this.scanning = false;
+      this.styleMessage = '';
+      this.index = 1;
+      this.progress = 0;
+      this.displayInput(0, this.scanVersion);
       this.phase = this.plan.phase;
       return;
     }
@@ -147,6 +161,9 @@ struct Index {
 
   private compose(inputs: Source[], photo?: Photo, resume: boolean = false): void {
     if (this.job || !this.live || !inputs.length) return;
+    ++this.scanVersion;
+    this.styleMessage = '';
+    this.scanning = false;
     this.frames = new FrameSink();
     this.resuming = resume;
     this.count = resume && this.pending ? this.pending.count : inputs.length;
@@ -228,13 +245,69 @@ struct Index {
   }
 
   private choose(side: Quality): void {
-    if (this.job || this.page !== Page.Processing || this.phase >= Phase.Staging) return;
-    this.phase = this.plan.choose(side);
+    if (this.job || this.scanning || this.page !== Page.Processing || this.phase >= Phase.Staging) return;
+    const next = this.plan.choose(side);
+    if (next === Phase.Style && AppStorage.get<boolean>('autoStyle') !== false) {
+      this.scanStyles();
+      return;
+    }
+    this.phase = next;
     this.quality = this.plan.quality;
     if (this.phase === Phase.Staging) this.process();
   }
 
+  private async displayInput(index: number, version: number): Promise<void> {
+    const source = this.inputs[index];
+    if (!this.library || !source || !this.frames.display) return;
+    const frames = this.frames;
+    try {
+      const map = await openPhoto(this.library.ctx, source.uri, source.sample, 1480, 1460000);
+      try {
+        const size = (await map.getImageInfo()).size;
+        if (this.live && this.scanVersion === version && frames.display && !this.job) {
+          frames.display(map, size.width / size.height, false);
+          return;
+        }
+      } catch {}
+      await map.release();
+    } catch {}
+  }
+
+  private async scanStyles(): Promise<void> {
+    if (!this.library) return;
+    const version = ++this.scanVersion;
+    const plan = this.plan;
+    this.scanning = true;
+    this.phase = Phase.Staging;
+    let done = 0;
+    for (let i = 0; i < this.inputs.length; ++i) {
+      const source = this.inputs[i];
+      if (!source.eligible) continue;
+      this.index = i + 1;
+      const score = await classify(this.library.ctx, source);
+      if (!this.live || version !== this.scanVersion || this.page !== Page.Processing) return;
+      plan.record(i, score);
+      this.progress = 100 * ++done / this.eligible;
+    }
+    const phase = plan.finishScan();
+    const pending = plan.undecided.length;
+    if (pending && plan.undecided[0] !== 0) await this.displayInput(plan.undecided[0], version);
+    if (!this.live || version !== this.scanVersion || this.page !== Page.Processing) return;
+    this.scanning = false;
+    this.phase = phase;
+    this.progress = 0;
+    this.index = 1;
+    if (pending) {
+      this.styleMessage = this.count === 1 ? plan.feedback(0) : pending + ' 张未确定风格，统一手选一次';
+      if (plan.anime + plan.real > 0) this.message('自动识别到二次元 ' + plan.anime + ' 张，非二次元 ' + plan.real + ' 张');
+    } else {
+      this.message(this.count === 1 ? plan.feedback(0) : '二次元 ' + plan.anime + ' 张 · 非二次元 ' + plan.real + ' 张');
+      this.process();
+    }
+  }
+
   private update(metrics: ImportMetrics): void {
+    this.styleMessage = metrics.style;
     this.index = metrics.index;
     this.count = metrics.count;
     this.factor = metrics.factor;
@@ -246,6 +319,8 @@ struct Index {
 
   private async process(): Promise<void> {
     if (!this.library || this.job || !this.live || this.page !== Page.Processing || this.phase !== Phase.Staging) return;
+    ++this.scanVersion;
+    this.styleMessage = '';
     const job = new ImportJob(this.count, this.frames, (metrics: ImportMetrics) => {
       if (this.live && this.job === job) this.update(metrics);
     });
@@ -354,6 +429,7 @@ struct Index {
         picking: this.picking, fresh: this.fresh,
         queued: this.queued, resume: () => this.resumePending(), discard: () => this.discardPending(),
         add: (batch: boolean) => this.add(batch), density: () => this.changeDensity(), retry: () => this.reload(),
+        tools: () => this.route(Page.Tools),
         settings: () => this.route(Page.Settings), open: (photo: Photo, action: PhotoAction) => this.open(photo, action)
       })
         .scale({ x: this.page === Page.Wall || this.phase === Phase.Done || this.reduced ? 1 : 0.955, y: this.page === Page.Wall || this.phase === Phase.Done || this.reduced ? 1 : 0.955 })
@@ -366,6 +442,7 @@ struct Index {
       }
       if (this.page === Page.Processing) {
         Processing({ uri: this.incoming, source: this.original?.sample ? this.original : undefined, reprocess: !!this.original,
+          scanning: this.scanning, styleMessage: this.styleMessage,
           phase: this.phase, progress: this.progress, estimated: this.estimated, compact: this.compact, eligible: this.eligible,
           quality: this.quality, index: this.index, count: this.count, factor: this.factor, resolution: this.resolution,
           frames: this.frames, resume: () => this.process(), cancel: () => this.cancel(),
@@ -378,9 +455,11 @@ struct Index {
             this.library?.setPower(photo, value).catch(() => this.message('未能记住视差强度'));
           }
         })
+      } else if (this.page === Page.Tools) {
+        Toolbox({ back: this.toolBack, close: () => this.route(Page.Wall) })
       } else if (this.page === Page.Settings) {
         Settings({ close: () => this.route(Page.Wall), about: () => this.route(Page.About),
-          change: (key: string, value: boolean) => {
+          change: (key: string, value: boolean | number) => {
             this.library?.option(key, value).catch(() => this.message('未能保存设置'));
           }
         })

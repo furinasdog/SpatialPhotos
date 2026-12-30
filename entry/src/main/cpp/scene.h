@@ -49,7 +49,7 @@ Depth normalizeDepth(const float* values);
 // ArkTS PixelMap.readPixels(PositionArea) returns BGRA, irrespective of the source's RGB format.
 void fromBgra(Image& image, bool wide = false);
 Image background(const Image& image, const Depth& depth);
-void split(const Image& image, const Depth& depth, const PlaneSink& emit);
+void split(const Image& image, const Depth& depth, const PlaneSink& emit, bool extended = false);
 Pose orbit(int frame, int count, float power);
 void composite(const std::vector<Plane>& planes, int width, int height, Pose pose, std::vector<uint8_t>& rgba);
 

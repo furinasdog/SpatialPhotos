@@ -11,6 +11,7 @@ struct Devices {
     std::string gpu;
 };
 const Devices& devices();
+extern thread_local BackendMode activeBackend;
 void logBackend(const char* name, const std::string& detail);
 void reportBackend(const std::string& model, const std::string& engine);
 std::string lastBackends();
